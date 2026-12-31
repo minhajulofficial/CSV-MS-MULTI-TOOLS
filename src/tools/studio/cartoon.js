@@ -6,7 +6,7 @@ import {
   BODIES, HEIGHTS, FACE_SHAPES, EYE_STYLES, BROW_STYLES, NOSE_STYLES, HATS, GLASSES_STYLES, EARRINGS, NECKLACES, SHOES, SPECIES, BEARDS,
   newChar, drawChar, drawBg, drawLight, drawIcon, drawParticles, isOutdoor, ANIMATED_BGS, mouthShapeFor,
 } from './cartoon_art';
-import { VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, ttsPinnedNarrator, resetNarratorPins, hasVoiceSource, voiceKeyInfo, seoForCompletedStory, targetLineCount, partTargetLines, estimateLineSeconds, estimateSceneSeconds, estimateScenesDuration, dedupeNearDuplicates, MODEL_TYPES, MODEL_TYPE_GROUPS, detectGenreKey, inferSceneBg, rotatedBg, parseSrtCues, buildSrtScenePlan, sanitizeLook, uniqueCharName, pickUnusedVoice, isStoppedError } from './cartoon_ai';
+import { VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, ttsPinnedNarrator, resetNarratorPins, hasVoiceSource, voiceKeyInfo, seoForCompletedStory, targetLineCount, partTargetLines, estimateLineSeconds, estimateSceneSeconds, estimateScenesDuration, dedupeNearDuplicates, MODEL_TYPES, MODEL_TYPE_GROUPS, detectGenreKey, inferSceneBg, rotatedBg, parseSrtCues, buildSrtScenePlan, sanitizeLook, uniqueCharName, pickUnusedVoice, isStoppedError, mentionsName, parseInfoNumber } from './cartoon_ai';
 import { runVoiceBatch } from './cartoon_tts';
 import { DEMO_STORIES } from './cartoon_demos';
 import { DEMO_VOICE_ASSETS, demoVoiceAsset, demoVoiceHash } from './cartoon_demo_voice';
@@ -128,6 +128,222 @@ const bnNum = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭�
 // block in tests/ui.test.mjs. Keep everything between the markers
 // self-contained: only reference names defined inside the block.
 export const bnDigits = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
+// ── QA 2026-12-31 pure helpers ──
+// Grapheme-safe text cuts (C14): Bangla conjuncts / combining marks
+// must never be split by a slice. Intl.Segmenter where available;
+// fallback joins combining marks, virama-linked consonants and ZWJ
+// sequences onto their base code point.
+export function graphemes(text) {
+  const t = String(text || '');
+  if (!t) return [];
+  try {
+    if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+      return [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(t)].map((x) => x.segment);
+    }
+  } catch { /* fall through */ }
+  const out = [];
+  for (const ch of t) {
+    const prev = out[out.length - 1];
+    if (prev && (/[\u0300-\u036f\u0981-\u0983\u09bc\u09be-\u09c4\u09c7\u09c8\u09cb-\u09cd\u09d7\u09e2\u09e3\ufe00-\ufe0f]/.test(ch)
+      || prev.endsWith('\u09cd') || prev.endsWith('\u200d') || ch === '\u200d')) out[out.length - 1] = prev + ch;
+    else out.push(ch);
+  }
+  return out;
+}
+export function graphemeSlice(text, count) {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  return graphemes(text).slice(0, n).join('');
+}
+// Ellipsise to a pixel width cutting only on grapheme boundaries.
+export function fitTextToWidth(text, maxWidth, measure) {
+  const t = String(text || '');
+  const maxW = Math.max(1, Number(maxWidth) || 1);
+  if (!t || measure(t) <= maxW) return t;
+  const parts = graphemes(t);
+  let lo = 0; let hi = parts.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (measure(`${parts.slice(0, mid).join('')}…`) <= maxW) lo = mid; else hi = mid - 1;
+  }
+  return lo ? `${parts.slice(0, lo).join('')}…` : '…';
+}
+// Audible part of a clip from its 60fps envelope (A1 dead air): TTS /
+// pre-made clips carry ~1s trailing + ~0.25s leading silence, so the
+// scene is retimed to the audible end and playback starts at the
+// audible start. Small pads keep quiet consonants; a near-silent or
+// barely-trimmed clip is returned whole.
+export function audibleClipRange(env, duration) {
+  const dur = Math.max(0, Number(duration) || 0);
+  const full = { start: 0, end: dur, length: dur, trimmed: 0 };
+  if (!env || !env.length || !(dur > 0)) return full;
+  const fps = env.length / dur;
+  let first = -1; let last = -1;
+  for (let i = 0; i < env.length; i += 1) {
+    if ((Number(env[i]) || 0) > 0.07) { if (first < 0) first = i; last = i; }
+  }
+  if (first < 0) return full;
+  const start = Math.max(0, first / fps - 0.06);
+  const end = Math.min(dur, (last + 1) / fps + 0.1);
+  if (end - start < 0.25 || dur - (end - start) < 0.15) return full;
+  return { start, end, length: end - start, trimmed: dur - (end - start) };
+}
+// Chat reading floor + info silence cap (C2). Chat duration was its
+// narration line only (25 chars/s reading demand); info held the
+// full reading floor as silence after a short narration.
+export function chatReadingSeconds(scene) {
+  const msgs = scene && scene.chat && Array.isArray(scene.chat.messages) ? scene.chat.messages : [];
+  const chars = msgs.reduce((a, m) => a + String((m && m.text) || '').replace(/\s/g, '').length, 0);
+  if (!chars) return 0;
+  return Math.min(14, 1.2 + chars / 14);
+}
+export function adjustedSceneSeconds(scene, baseSeconds, narrationSeconds) {
+  const base = Math.max(0.1, Number(baseSeconds) || 0.1);
+  const sc = scene || {};
+  if (sc.type === 'chat') return Math.max(base, chatReadingSeconds(sc));
+  if (sc.type === 'info') {
+    const narr = Number(narrationSeconds);
+    if (Number.isFinite(narr) && narr > 0) return Math.min(base, narr + 1.2);
+  }
+  return base;
+}
+// Clips longer than their scene (B-04): counted for the export
+// warning; scheduleVoice also clamps playback at the scene end.
+export function countClipOverlaps(scenes, voicedFlags, clipDurations, tolerance = 0.35) {
+  const list = Array.isArray(scenes) ? scenes : [];
+  const tol = Math.max(0, Number(tolerance) || 0);
+  return list.filter((sc, i) => {
+    if (!sc || !['story', 'info', 'chat'].includes(sc.type)) return false;
+    if (!(voicedFlags && voicedFlags[i])) return false;
+    const cd = Number(clipDurations && clipDurations[i]);
+    const sceneDur = (Number(sc.end) || 0) - (Number(sc.start) || 0);
+    return Number.isFinite(cd) && cd > sceneDur + tol;
+  }).length;
+}
+// One busy set for export / AI Confirm / project replace (B-02/B-03):
+// every job that can mutate scenes, clips or timings is listed once.
+export function busyJobReason(state) {
+  const st = state || {};
+  if (st.abort) return 'export';
+  if (st.aiRunning) return 'story generation';
+  if (st.voiceRunning) return 'voice generation';
+  if (st.regen) return 'single-line voice';
+  if (Number(st.demoAttaching) > 0) return 'demo voice attach';
+  if (st.aiCharRunning) return 'AI character generation';
+  if (Number(st.improveRunning) > 0) return 'line improvement';
+  if (Number(st.pendingDecodes) > 0) return 'audio file loading';
+  return null;
+}
+// Outro composition (V1/C10): text block and character occupy
+// disjoint bands in every aspect — portrait/square text on top,
+// character below it; landscape character left, text right. The
+// character is scaled to the band that is actually free (char top
+// is ~360 units above its ground line at scale 1, tall rigs incl.).
+export function outroLayout(W, H) {
+  const w = Math.max(160, Number(W) || 1280); const h = Math.max(160, Number(H) || 720);
+  const u = w >= h ? h / 900 : w / 720;
+  if (h >= w * 0.92) {
+    const mainY = h * 0.085; const buttonY = h * 0.175; const channelY = h * 0.26; const emotionY = h * 0.325;
+    const textBottom = emotionY + 30 * u;
+    const charGround = h * 0.985;
+    const charScale = Math.max(0.3, Math.min(w / 330, (charGround - textBottom - 24 * u) / 360));
+    const buttonHalfW = Math.min(190 * u, w * 0.4);
+    return {
+      portrait: true, u, charX: w / 2, charGround, charScale, charTop: charGround - 360 * charScale,
+      textCx: w / 2, mainY, buttonY, channelY, emotionY, textBottom, textMaxW: w * 0.88,
+      buttonHalfW, bellX: Math.min(w / 2 + buttonHalfW + 52 * u, w - 42 * u),
+    };
+  }
+  const charGround = h * 0.97;
+  const charScale = Math.max(0.3, Math.min(h / 460, w / 900));
+  const textCx = w * 0.64; const textMaxW = w * 0.58;
+  const buttonHalfW = Math.min(190 * u, textMaxW * 0.42);
+  return {
+    portrait: false, u, charX: w * 0.2, charGround, charScale, charTop: charGround - 360 * charScale,
+    charRight: w * 0.2 + 90 * charScale,
+    textCx, mainY: h * 0.22, buttonY: h * 0.43, channelY: h * 0.62, emotionY: h * 0.73,
+    textBottom: h * 0.73 + 30 * u, textMaxW, buttonHalfW,
+    bellX: Math.min(textCx + buttonHalfW + 52 * u, w - 42 * u),
+  };
+}
+// Watermark plate position (V6): never on the info icon labels or
+// over a face/body band. Info sits between the icon labels and the
+// bottom caption; story/title/outro use the top-right corner; chat
+// uses the bottom-right below the phone; an episode badge or scene
+// overlay (both top) pushes it to the bottom above the caption.
+export function watermarkPlacement(W, H, sceneType, opts = {}) {
+  const w = Math.max(160, Number(W) || 1280); const h = Math.max(160, Number(H) || 720);
+  const u = w >= h ? h / 900 : w / 720;
+  const portrait = w < h;
+  if (sceneType === 'info') return { corner: 'bottom-right', y: h - (portrait ? h * 0.235 : 128 * u), u };
+  if (sceneType === 'chat') return { corner: 'bottom-right', y: h - 44 * u, u };
+  if (opts.badge || opts.overlay) {
+    return { corner: 'bottom-right', y: h - (opts.hasCaption ? (portrait ? h * 0.3 : 128 * u) : 44 * u), u };
+  }
+  return { corner: 'top-right', y: 16 * u, u };
+}
+// Speech-bubble placement (C16): prefer above the speaker's head,
+// but when that would clamp onto a face (waist-up / close-up) or
+// cover the listener, take the side/below spot with the least head
+// overlap. heads: screen-space [{x, top, r}].
+export function bubblePlacement(opts) {
+  const o = opts || {};
+  const W = Math.max(160, Number(o.W) || 1280); const H = Math.max(160, Number(o.H) || 720);
+  const u = Number(o.u) > 0 ? Number(o.u) : 1;
+  const bw = Math.max(40, Number(o.bw) || 200); const bh = Math.max(30, Number(o.bh) || 80);
+  const hx = Number(o.hx) || W / 2; const headTop = Number(o.headTop) || H * 0.3;
+  const r = Math.max(20 * u, Number(o.headR) || 60 * u);
+  const safe = Math.max(6 * u, (Number(o.safe) || 40 * u) / 2);
+  const heads = Array.isArray(o.heads) && o.heads.length ? o.heads : [{ x: hx, top: headTop, r }];
+  const clampX = (x) => Math.max(safe, Math.min(Math.max(safe, W - bw - safe), x));
+  const clampY = (y) => Math.max(12 * u, Math.min(Math.max(12 * u, H - bh - 12 * u), y));
+  const candidates = [
+    { side: 'above', bx: clampX(hx - bw / 2), by: clampY(headTop - bh - 34 * u), pref: 0 },
+    { side: 'left', bx: clampX(hx - r - bw - 24 * u), by: clampY(headTop + r - bh / 2), pref: 500 },
+    { side: 'right', bx: clampX(hx + r + 24 * u), by: clampY(headTop + r - bh / 2), pref: 500 },
+    { side: 'below', bx: clampX(hx - bw / 2), by: clampY(headTop + 2 * r + 18 * u), pref: 1200 },
+  ];
+  const overlap = (cand) => heads.reduce((sum, hd) => {
+    const hr = Math.max(16 * u, Number(hd.r) || r);
+    const ox = Math.max(0, Math.min(cand.bx + bw, hd.x + hr) - Math.max(cand.bx, hd.x - hr));
+    const oy = Math.max(0, Math.min(cand.by + bh, hd.top + 2 * hr) - Math.max(cand.by, hd.top));
+    return sum + ox * oy;
+  }, 0);
+  let best = candidates[0]; let bestScore = Infinity;
+  candidates.forEach((cand) => {
+    const score = overlap(cand) + cand.pref * u * u;
+    if (score < bestScore) { bestScore = score; best = cand; }
+  });
+  return { bx: best.bx, by: best.by, side: best.side, overlap: overlap(best) };
+}
+// Fade-to-black only on a real place/time jump (C7): a background
+// rotation with the same light is a cut, and the first story scene
+// never fades in from the title card.
+export function transitionForChange(opts) {
+  const o = opts || {};
+  if (o.village || !o.prevBg) return 'cut';
+  return o.bg && o.bg !== o.prevBg && o.light && o.prevLight && o.light !== o.prevLight ? 'fade' : 'cut';
+}
+// Thumbnail frame (C11): a title/outro playhead would bake the title
+// text or subscribe button under the thumbnail text — use the first
+// story frame instead. Other scene types keep the user's frame.
+export function thumbFrameTime(scenes, t) {
+  const list = Array.isArray(scenes) ? scenes : [];
+  const tt = Number(t) || 0;
+  if (!list.length) return { time: tt, index: -1, redirected: false };
+  let idx = list.findIndex((sc) => sc && tt < (Number(sc.end) || 0));
+  if (idx < 0) idx = list.length - 1;
+  const sc = list[idx];
+  if (sc && (sc.type === 'title' || sc.type === 'outro')) {
+    let si = list.findIndex((x) => x && x.type === 'story' && Array.isArray(x.cast) && x.cast.length);
+    if (si < 0) si = list.findIndex((x) => x && x.type === 'story');
+    if (si >= 0) {
+      const s2 = list[si]; const dur = Math.max(0.1, (Number(s2.end) || 0) - (Number(s2.start) || 0));
+      return { time: (Number(s2.start) || 0) + Math.min(dur * 0.55, 1.4), index: si, redirected: true };
+    }
+  }
+  return { time: tt, index: idx, redirected: false };
+}
+
 
 // Preview sizing: fit the aspect box inside (availW × maxH) in CSS px,
 // then size the canvas backing store at devicePixelRatio (capped at 2×
@@ -197,7 +413,7 @@ export function sanitizeFileBase(name, fallback = 'cartoon-story') {
     .replace(/\s+/g, '-')
     .replace(/^-+|-+$/g, '')
     .replace(/-+$/g, '');
-  const clipped = [...clean].slice(0, 60).join('').replace(/-+$/g, '');
+  const clipped = graphemeSlice(clean, 60).replace(/-+$/g, '');
   return clipped || fallback;
 }
 
@@ -570,13 +786,13 @@ export function wrapTextLines(text, maxWidth, measure) {
   const words = String(text || '').split(/\s+/).filter(Boolean);
   const lines = []; let line = '';
   const pushLong = (word) => {
-    let rest = word;
-    while (rest && measure(rest) > maxW) {
+    let rest = graphemes(word);
+    while (rest.length && measure(rest.join('')) > maxW) {
       let cut = rest.length;
-      while (cut > 1 && measure(rest.slice(0, cut)) > maxW) cut -= 1;
-      lines.push(rest.slice(0, cut)); rest = rest.slice(cut);
+      while (cut > 1 && measure(rest.slice(0, cut).join('')) > maxW) cut -= 1;
+      lines.push(rest.slice(0, cut).join('')); rest = rest.slice(cut);
     }
-    return rest;
+    return rest.join('');
   };
   words.forEach((word) => {
     const tst = line ? `${line} ${word}` : word;
@@ -762,6 +978,7 @@ const pureUniqueCharName = (name, seen) => {
 const pureDemoStories = () => (typeof DEMO_STORIES !== 'undefined' ? DEMO_STORIES : {});
 const pureDemoAssets = () => (typeof DEMO_VOICE_ASSETS !== 'undefined' ? DEMO_VOICE_ASSETS : {});
 const pureDemoVoiceAsset = (key, i, speaker, text) => (typeof demoVoiceAsset === 'function' ? demoVoiceAsset(key, i, speaker, text) : null);
+const pureDemoVoiceHash = (speaker, text) => (typeof demoVoiceHash === 'function' ? demoVoiceHash(speaker, text) : null);
 // Genre -> render model, duplicated here so the pure block stays
 // self-contained (it used to call the imported coherentModelGenre,
 // breaking the block contract). Keep in sync with GENRES in
@@ -821,7 +1038,7 @@ export function sanitizeLoadedProject(j, validVoices) {
   }
   if (!Array.isArray(j.chars) || !Array.isArray(j.scenes)) throw new Error('This is not a project from this tool (এই টুলের প্রজেক্ট নয়)');
   const voices = Array.isArray(validVoices) && validVoices.length ? validVoices : null;
-  const str = (v, d = '', cap = 4000) => (typeof v === 'string' ? v : v == null ? d : String(v)).slice(0, cap);
+  const str = (v, d = '', cap = 4000) => graphemeSlice(typeof v === 'string' ? v : v == null ? d : String(v), cap);
   const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
   const seenChar = new Set(); const seenNames = [];
   const chars = j.chars.filter((c) => c && typeof c === 'object').slice(0, 32).map((c, i) => {
@@ -1156,13 +1373,62 @@ export function sfxClipPlan(dur, offset) {
   const remaining = Math.max(0, (Number(dur) || 0) - Math.max(0, Number(offset) || 0));
   return { remaining, fadeAt: Math.max(0, remaining - 0.05), endAt: remaining, audible: remaining > 0.02 };
 }
+// Step 4 "Voice all lines" split (demo-voice leak fix): an unedited
+// demo line — speaker+text hash matches a pre-made clip of the loaded
+// demo, wherever the scene now sits — must NEVER go to paid TTS in a
+// bulk run; it attaches its pre-made clip at zero spend, exactly like
+// the demo banner path. Only edited / new / non-demo lines generate.
+// If the pre-made clip cannot attach (chunk failed, or the line's
+// voice/emotion no longer matches the demo defaults it was recorded
+// with), the line stays unvoiced in bulk — the user can still voice
+// that one line explicitly in step 5. `scenes` is the unvoiced todo
+// list; order is preserved in both buckets.
+export function planVoiceAllLines(scenes, demoKey, textOf) {
+  const premade = []; const generate = []; const premadeDuplicates = [];
+  const assets = demoKey ? (pureDemoAssets()[demoKey] || []) : [];
+  // Asset multiplicity matters (B-09): attach allocates each pre-made
+  // file once, so a copied demo line beyond the asset count for its
+  // hash can never attach. It stays in premade (bulk Voice-all must
+  // never spend TTS on an unedited demo line) but is reported as a
+  // duplicate so the UI can say so instead of "press again to retry".
+  const assetCount = new Map();
+  assets.forEach((a) => assetCount.set(a.h, (assetCount.get(a.h) || 0) + 1));
+  const seenCount = new Map();
+  for (const sc of Array.isArray(scenes) ? scenes : []) {
+    const h = assetCount.size ? pureDemoVoiceHash(sc && sc.speaker, textOf ? textOf(sc && sc.text) : (sc && sc.text)) : null;
+    if (h && assetCount.has(h)) {
+      premade.push(sc);
+      const seen = (seenCount.get(h) || 0) + 1; seenCount.set(h, seen);
+      if (seen > assetCount.get(h)) premadeDuplicates.push(sc);
+    } else generate.push(sc);
+  }
+  return { premade, generate, premadeDuplicates };
+}
+// Honest split wording for Voice-all progress/toasts: pre-made attaches
+// spend no voice limit, generated lines do, blocked unedited demo
+// lines were deliberately not generated.
+export function voiceAllSplitText(premadeAttached, generated, premadeBlocked, premadeDuplicates = 0) {
+  const parts = [];
+  if (premadeAttached) parts.push(`${premadeAttached} pre-made attached (no voice limit used)`);
+  if (generated) parts.push(`${generated} generated`);
+  const dup = Math.min(premadeBlocked || 0, premadeDuplicates || 0);
+  const retryable = (premadeBlocked || 0) - dup;
+  if (retryable) parts.push(`${retryable} unedited demo line(s) not generated — pre-made clip could not attach, so no limit was spent on them`);
+  if (dup) parts.push(`${dup} copied demo line(s) have no second pre-made clip — voice that one line explicitly in step 5, edit it, or delete the copy (retrying Voice-all cannot attach it)`);
+  return parts.join(', ');
+}
 // __PURE_HELPERS_END__
 
 // Whole-story duration estimate (title + outro + spoken scenes) from
 // the canonical model in cartoon_ai.js. The AI-story banner, voice
 // panel, scene editor and pre-voice timeline all show this number.
 export function estimateSpokenDuration(scenes, textOf) {
-  return estimateScenesDuration(scenes, textOf);
+  const est = estimateScenesDuration(scenes, textOf);
+  const list = Array.isArray(scenes) ? scenes : [];
+  const seconds = list.reduce((sum, sc) => sum + adjustedSceneSeconds(
+    sc, estimateSceneSeconds(sc, textOf), estimateLineSeconds(textOf ? textOf(sc && sc.text) : sc && sc.text),
+  ), 0);
+  return { ...est, seconds: Math.round(seconds * 10) / 10 };
 }
 
 // Demo project for ONE unified model type (genre key). Legacy calls
@@ -1195,7 +1461,7 @@ function demoProject(typeKey = 'family') {
     chat: opts.chat || { kind: 'group', title: '', members: '', messages: [] },
     end: opts.type === 'title' ? 3 : opts.type === 'outro' ? 4 : 3,
   }));
-  let acc = 0; list.forEach((sc) => { const d = estimateSceneSeconds(sc); sc.start = acc; sc.end = acc + d; acc += d; });
+  let acc = 0; list.forEach((sc) => { const d = adjustedSceneSeconds(sc, estimateSceneSeconds(sc), estimateLineSeconds(sc.text)); sc.start = acc; sc.end = acc + d; acc += d; });
   const village = type.model === 'village';
   return {
     name: demo.title, demoKey: key, aspect: type.aspect, aspectLocked: false, model: type.model, genre: key, chars, scenes: list,
@@ -1244,7 +1510,7 @@ export function mount(root) {
   let playing = false; let t = 1.6; let raf = 0; let liveAc = null; let t0 = 0; let abort = null; let aiAbort = null; let voiceAbort = null; let regenCtl = null; let previewAc = null;
   let aiRunning = false; // one AI story build at a time (double-click race)
   let preVillage = null; // settings snapshot restored when leaving village
-  const busyReason = () => (abort ? 'export' : aiRunning ? 'story generation' : voiceState === 'running' ? 'voice generation' : regenCtl ? 'single-line voice' : null);
+  const busyReason = () => busyJobReason({ abort, aiRunning, voiceRunning: voiceState === 'running', regen: regenCtl, demoAttaching: demoVoiceAttaching, aiCharRunning, improveRunning, pendingDecodes });
   const busyGuard = (what) => { const b = busyReason(); if (!b) return false; st.textContent = `⚠ ${b} is running — stop/finish it before ${what}. (আগে চলমান কাজ থামান)`; return true; };
   const persistPreVillage = () => { P.preVillage = preVillage ? { subs: preVillage.subs, gestures: preVillage.gestures, watermark: preVillage.watermark, narratorStyle: preVillage.narratorStyle, trans: Object.fromEntries(preVillage.trans || []) } : null; };
   const restorePreVillage = () => { const pv = P.preVillage; preVillage = pv && typeof pv === 'object' ? { subs: pv.subs, gestures: pv.gestures, watermark: pv.watermark, narratorStyle: pv.narratorStyle, trans: new Map(Object.entries(pv.trans || {})) } : null; };
@@ -1260,8 +1526,12 @@ export function mount(root) {
   let pendingDeleteId = null; // scene awaiting in-page delete confirmation
   let pendingReplace = null; // {kind:'demo'|'blank'|'open', key, withVoice, fileName} awaiting replace confirmation
   let pendingOpen = null; // parsed .json project awaiting the replace confirm (S-1)
-  let demoVoiceAttaching = false; let aiCharRunning = false; let improveRunning = 0;
+  let demoVoiceAttaching = 0; let aiCharRunning = false; let improveRunning = 0; let pendingDecodes = 0; // attach/decode refcounts (B-02)
   let lastDemoKey = 'family'; // demo currently loaded (voice banner); null after non-demo loads
+  // Demo whose pre-made clips may attach to this project. The loaded
+  // demo wins even if the model type was switched afterwards (scenes
+  // unchanged); detectDemoKey covers restored/opened demo projects.
+  const currentDemoVoiceKey = () => lastDemoKey || detectDemoKey(P);
   let sceneSearch = ''; // scene list filter text
   let pendingStories = []; let pendingStoryIdx = -1; // AI story previews awaiting Confirm (project untouched until then)
   // Autosave restore (audit C-2): scenes/chars/story/settings/export
@@ -1440,6 +1710,8 @@ export function mount(root) {
   const voiceFor = (sc) => { if (P.model === 'village') return { voice: P.settings.narratorVoice, style: [P.settings.narratorStyle, sc.emotion].filter(Boolean).join(', ') }; const ch = charById(sc.speaker); if (ch) return { voice: ch.voice || 'Puck', style: [ch.voiceStyle, sc.emotion].filter(Boolean).join(', ') }; return { voice: P.settings.narratorVoice, style: [P.settings.narratorStyle, sc.emotion].filter(Boolean).join(', ') }; };
   const clipKey = (sc) => { const v = voiceFor(sc); return `${sc.speaker || ''}|${stripName(sc.text)}|${v.voice}|${v.style}`; };
   const currentClip = (sc) => { const cl = clips.get(sc.id); return clipIsCurrent(cl, clipKey(sc)) ? cl : null; };
+  const clipAudible = (cl) => (cl ? (cl.audible || audibleClipRange(cl.env, cl.buf.duration)) : null);
+  const clipEffDur = (cl) => (cl ? clipAudible(cl).length : null);
   const wrap = (c, txt, maxW) => wrapTextLines(txt, maxW, (x) => c.measureText(x).width);
   const pageAt = (txt, local, dur, c, maxW, maxLines) => { const lines = wrap(c, txt, maxW); if (lines.length <= maxLines) return { lines, a: 0, b: 1 }; const pages = []; for (let i = 0; i < lines.length; i += maxLines) pages.push(lines.slice(i, i + maxLines)); const lens = pages.map((p) => p.join(' ').length); const sum = lens.reduce((x, y) => x + y, 0); let acc = 0; const f = clamp(local / dur, 0, 0.999) * sum; for (let i = 0; i < pages.length; i += 1) { const a = acc / sum; acc += lens[i]; if (f < acc) return { lines: pages[i], a, b: acc / sum }; } return { lines: pages[pages.length - 1], a: 1 - lens[lens.length - 1] / sum, b: 1 }; };
 
@@ -1457,11 +1729,12 @@ export function mount(root) {
     if (mode === 'speaker') { z = 1.3 + 0.05 * p; cx = fx; cy = fy + 70; }
     if (mode === 'panLR' || mode === 'panRL') { z = 1.14; const span = WW - bw / z; const k = mode === 'panLR' ? p : 1 - p; cx = bw / z / 2 + span * k; }
     if (mode === 'shake') { z = 1.12 + (local < 0.6 ? 0.08 : 0); const amp = local < 0.8 ? 16 * (1 - local / 0.8) : 0; cx += Math.sin(local * 70) * amp; cy += Math.cos(local * 63) * amp; }
-    // Calm/static/zoom moves must never crop edge characters out of a
-    // wide cast (live caveat 2026-12-28: Auto calm zoom cut the edge
-    // characters of a 7-cast scene). Speaker close-up, pan and shake
-    // are intentional framings and stay exempt.
-    if (['calm', 'static', 'zoomIn', 'zoomOut'].includes(mode) && castBounds) { const fit = castFitCamera(cx, z, bw, castBounds); cx = fit.cx; z = fit.z; }
+    // No camera move may crop cast out of frame (V2 pan lost a cast
+    // member entirely in 9:16; V3 speaker close-up cut the listener
+    // at the edge; V4 pan cropped portrait/square cast). Pan and
+    // close-up keep their motion/zoom only within the slack that
+    // keeps the whole cast visible.
+    if (castBounds) { const fit = castFitCamera(cx, z, bw, castBounds); cx = fit.cx; z = fit.z; }
     const w = bw / z; const h = bh / z; cx = clamp(cx, w / 2, WW - w / 2); cy = clamp(A >= WW / WH ? Math.max(cy, GROUND + 30 - h * 0.55) : cy, h / 2, WH - h / 2);
     return { x: cx - w / 2, y: cy - h / 2, w, h };
   }
@@ -1469,13 +1742,13 @@ export function mount(root) {
   // talk amount for the speaker of a scene at time tt
   function talkAt(sc, tt) {
     const local = tt - sc.start; const cl = currentClip(sc);
-    if (voiceMode === 'ai' && cl) { const i = Math.floor(local * 60); return clamp(((cl.env[i] || 0) + (cl.env[i + 1] || 0)) / 2, 0, 1); }
+    if (voiceMode === 'ai' && cl) { const i = Math.floor((local + clipAudible(cl).start) * 60); return clamp(((cl.env[i] || 0) + (cl.env[i + 1] || 0)) / 2, 0, 1); }
     if (voiceMode === 'upload' && env) { const i = Math.floor(tt * 60); return clamp(((env[i] || 0) + (env[i + 1] || 0)) / 2, 0, 1); }
     const txt = stripName(sc.text); if (!txt || local > estDur(txt) - 0.3) return 0; return Math.max(0, Math.sin(tt * 17) * 0.5 + Math.sin(tt * 7.3) * 0.35 + 0.15);
   }
 
   // ── frame ──
-  function frame(c, W, H, tt) {
+  function frame(c, W, H, tt, opts = {}) {
     const sc0 = vis(); c.setTransform(1, 0, 0, 1, 0, 0); if (!sc0.length) { c.fillStyle = '#222'; c.fillRect(0, 0, W, H); return; }
     const idx = sceneAt(tt); const sc = sc0[idx]; const dur = Math.max(0.1, sc.end - sc.start); const local = clamp(tt - sc.start, 0, dur);
     const u = W >= H ? H / 900 : W / 720; const S = P.settings;
@@ -1506,9 +1779,10 @@ export function mount(root) {
       drawParticles(c, W, H, pk, tt, u * 1.5);
       if (pk === 'rain' || pk === 'snow' || pk === 'leaves') drawParticles(c, W, H, pk, tt + 0.37, u * 1.5);
     }
-    if (P.model === 'village' && S.episodeBadge && sc.type !== 'outro' && sc.type !== 'chat') drawEpisodeBadge(c, W, H, u);
-    if (S.watermark) { const lift = (sc.type === 'story' || sc.type === 'chat' || sc.type === 'info') && (capLayers(sc).bottom || capLayers(sc).karaoke) ? (W < H ? H * 0.3 : 128 * u) : 44 * u; let wfs = 18 * u; c.font = `700 ${wfs}px "${FONT}", sans-serif`; while (c.measureText(S.watermark).width > W * 0.6 && wfs > 10 * u) { wfs -= 1 * u; c.font = `700 ${wfs}px "${FONT}", sans-serif`; } c.textAlign = 'right'; c.textBaseline = 'alphabetic'; const tw = c.measureText(S.watermark).width; c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath(); c.roundRect(W - tw - 34 * u, H - lift, tw + 22 * u, 30 * u, 15 * u); c.fill(); c.fillStyle = '#fff'; c.fillText(S.watermark, W - 23 * u, H - lift + 21 * u); }
-    if (typeof sc.overlay === 'string' && sc.overlay.trim()) { let ofs = 30 * u; c.font = `800 ${ofs}px "${FONT}", sans-serif`; while (c.measureText(sc.overlay.trim()).width > W * 0.82 && ofs > 16 * u) { ofs -= 2 * u; c.font = `800 ${ofs}px "${FONT}", sans-serif`; } c.textAlign = 'center'; const ow = c.measureText(sc.overlay.trim()).width; c.fillStyle = 'rgba(0,0,0,.55)'; c.beginPath(); c.roundRect(W / 2 - ow / 2 - 22 * u, 26 * u, ow + 44 * u, 52 * u, 26 * u); c.fill(); c.fillStyle = '#ffe066'; c.fillText(sc.overlay.trim(), W / 2, 62 * u); }
+    const showBadge = !opts.clean && P.model === 'village' && S.episodeBadge && sc.type !== 'outro' && sc.type !== 'chat';
+    if (showBadge) drawEpisodeBadge(c, W, H, u);
+    if (S.watermark && !opts.clean) { const wp = watermarkPlacement(W, H, sc.type, { badge: showBadge, overlay: typeof sc.overlay === 'string' && !!sc.overlay.trim(), hasCaption: capLayers(sc).bottom || capLayers(sc).karaoke }); let wfs = 18 * u; c.font = `700 ${wfs}px "${FONT}", sans-serif`; while (c.measureText(S.watermark).width > W * 0.6 && wfs > 10 * u) { wfs -= 1 * u; c.font = `700 ${wfs}px "${FONT}", sans-serif`; } c.textAlign = 'right'; c.textBaseline = 'alphabetic'; const tw = c.measureText(S.watermark).width; c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath(); c.roundRect(W - tw - 34 * u, wp.y, tw + 22 * u, 30 * u, 15 * u); c.fill(); c.fillStyle = '#fff'; c.fillText(S.watermark, W - 23 * u, wp.y + 21 * u); }
+    if (!opts.clean && typeof sc.overlay === 'string' && sc.overlay.trim()) { let ofs = 30 * u; c.font = `800 ${ofs}px "${FONT}", sans-serif`; while (c.measureText(sc.overlay.trim()).width > W * 0.82 && ofs > 16 * u) { ofs -= 2 * u; c.font = `800 ${ofs}px "${FONT}", sans-serif`; } c.textAlign = 'center'; const ow = c.measureText(sc.overlay.trim()).width; c.fillStyle = 'rgba(0,0,0,.55)'; c.beginPath(); c.roundRect(W / 2 - ow / 2 - 22 * u, 26 * u, ow + 44 * u, 52 * u, 26 * u); c.fill(); c.fillStyle = '#ffe066'; c.fillText(sc.overlay.trim(), W / 2, 62 * u); }
     if ((tr === 'fade' || tr === 'flash') && local < 0.35) { c.fillStyle = tr === 'flash' ? `rgba(255,255,255,${1 - local / 0.35})` : `rgba(0,0,0,${1 - local / 0.35})`; c.fillRect(0, 0, W, H); }
     const nx = sc0[idx + 1]; if (nx && (nx.trans === 'fade' || nx.trans === 'flash') && dur - local < 0.3) { c.fillStyle = nx.trans === 'flash' ? `rgba(255,255,255,${1 - (dur - local) / 0.3})` : `rgba(0,0,0,${1 - (dur - local) / 0.3})`; c.fillRect(0, 0, W, H); }
   }
@@ -1567,10 +1841,21 @@ export function mount(root) {
     const subL = subtitleLayout(W, H, effMode, S.subSize || 1); const fs = subL.fontSize; c.font = `700 ${fs}px "${FONT}", sans-serif`; c.textBaseline = 'middle';
     if (layers.bubble && h) {
       const dark = P.model === 'horror'; const maxW = subL.bubbleMaxWidth; const pg = pageAt(txt, local, dur, c, maxW, 3); const lines = pg.lines; const lw = Math.max(...lines.map((l) => c.measureText(l).width)); const pad = 18 * u; const bw = lw + pad * 2; const bh = lines.length * fs * 1.35 + pad * 1.4;
-      const [hx, hy] = toScreen(h.headX, h.top); const bx = clamp(hx - bw / 2, subL.safe / 2, Math.max(subL.safe / 2, W - bw - subL.safe / 2)); const by = clamp(hy - bh - 34 * u, 12 * u, Math.max(12 * u, H - bh - 12 * u));
+      const [hx, hy] = toScreen(h.headX, h.top);
+      const headBoxes = Object.values(heads).map((r) => { const [px, py] = toScreen(r.headX, r.top); return { x: px, top: py, r: Math.max(16 * u, (r.R || 62) * sx) }; });
+      const placed = bubblePlacement({ W, H, u, bw, bh, hx, headTop: hy, headR: Math.max(16 * u, (h.R || 62) * sx), safe: subL.safe, heads: headBoxes });
+      const bx = placed.bx; const by = placed.by;
       const pop = Math.max(0.4, back(clamp(local / 0.25, 0, 1))); c.save(); c.translate(hx, by + bh); c.scale(pop, pop); c.translate(-hx, -(by + bh));
       c.fillStyle = dark ? 'rgba(20,18,22,.92)' : '#fff'; c.strokeStyle = dark ? '#b11d2a' : '#1b1410'; c.lineWidth = 3.5 * u; c.beginPath(); c.roundRect(bx, by, bw, bh, 18 * u); c.fill(); c.stroke();
-      const tx = clamp(hx, bx + 24 * u, bx + bw - 24 * u); c.beginPath(); c.moveTo(tx - 12 * u, by + bh - 2); c.lineTo(clamp(hx, tx - 30 * u, tx + 30 * u), by + bh + 24 * u); c.lineTo(tx + 12 * u, by + bh - 2); c.fill(); c.stroke(); c.fillRect(tx - 10 * u, by + bh - 6 * u, 20 * u, 8 * u);
+      if (placed.side === 'left' || placed.side === 'right') {
+        const edgeX = placed.side === 'left' ? bx + bw : bx; const dirS = placed.side === 'left' ? 1 : -1;
+        const ty = clamp(hy + 30 * u, by + 24 * u, by + bh - 24 * u);
+        c.beginPath(); c.moveTo(edgeX, ty - 12 * u); c.lineTo(edgeX + dirS * 24 * u, ty); c.lineTo(edgeX, ty + 12 * u); c.fill(); c.stroke();
+        c.fillRect(placed.side === 'left' ? edgeX - 6 * u : edgeX - 2 * u, ty - 10 * u, 8 * u, 20 * u);
+      } else {
+        const tx = clamp(hx, bx + 24 * u, bx + bw - 24 * u); const tailDir = placed.side === 'below' ? -1 : 1; const edgeY = placed.side === 'below' ? by : by + bh;
+        c.beginPath(); c.moveTo(tx - 12 * u, edgeY - tailDir * 2); c.lineTo(clamp(hx, tx - 30 * u, tx + 30 * u), edgeY + tailDir * 24 * u); c.lineTo(tx + 12 * u, edgeY - tailDir * 2); c.fill(); c.stroke(); c.fillRect(tx - 10 * u, edgeY - tailDir * 6 * u - (tailDir < 0 ? 2 * u : 0), 20 * u, 8 * u);
+      }
       c.fillStyle = dark ? '#f3f3f3' : '#1b1410'; c.textAlign = 'center'; lines.forEach((l, i) => c.fillText(l, bx + bw / 2, by + pad * 0.7 + fs * 0.68 + i * fs * 1.35)); c.restore();
     } else if (layers.karaoke) {
       drawKaraoke(c, W, H, txt, local, dur, u);
@@ -1670,11 +1955,11 @@ export function mount(root) {
     c.fillStyle = '#f0b43c'; c.beginPath(); c.arc(sx + 56 * u, sy + hh / 2, 36 * u, 0, Math.PI * 2); c.fill();
     c.strokeStyle = '#ffffff'; c.lineWidth = 3 * u; c.stroke();
     c.fillStyle = '#5a3a10'; c.font = `800 ${38 * u}px "${FONT}", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(title.slice(0, 1), sx + 56 * u, sy + hh / 2 + 2 * u);
+    c.fillText(graphemeSlice(title, 1), sx + 56 * u, sy + hh / 2 + 2 * u);
     c.textAlign = 'left'; c.fillStyle = '#ffffff'; c.font = `800 ${36 * u}px "${FONT}", sans-serif`;
-    { let tt2 = title; while (tt2.length > 1 && c.measureText(tt2).width > sw - 190 * u) tt2 = tt2.slice(0, -1); c.fillText(tt2 === title ? title : `${tt2}…`, sx + 108 * u, sy + hh / 2 - 20 * u); }
+    c.fillText(fitTextToWidth(title, sw - 190 * u, (x) => c.measureText(x).width), sx + 108 * u, sy + hh / 2 - 20 * u);
     c.fillStyle = 'rgba(255,255,255,.82)'; c.font = `600 ${26 * u}px "${FONT}", sans-serif`;
-    { let mm = chat.members || (chat.kind === 'single' ? 'অনলাইন' : ''); const mm0 = mm; while (mm.length > 1 && c.measureText(mm).width > sw - 190 * u) mm = mm.slice(0, -1); c.fillText(mm === mm0 ? mm : `${mm}…`, sx + 108 * u, sy + hh / 2 + 24 * u); }
+    c.fillText(fitTextToWidth(chat.members || (chat.kind === 'single' ? 'অনলাইন' : ''), sw - 190 * u, (x) => c.measureText(x).width), sx + 108 * u, sy + hh / 2 + 24 * u);
     c.fillStyle = '#ffffff';
     [-1, 0, 1].forEach((i) => { c.beginPath(); c.arc(sx + sw - 34 * u, sy + hh / 2 + i * 22 * u, 5.5 * u, 0, Math.PI * 2); c.fill(); });
     // messages, one by one with the narration; when they no longer fit,
@@ -1704,7 +1989,7 @@ export function mount(root) {
     measured.slice(winStart).forEach(({ m, i, lines, bw, bh }) => {
       const bx = m.mine ? sx + sw - bw - 18 * u : sx + 18 * u;
       const isNew = i === visible - 1;
-      const pop = isNew ? Math.max(0.4, back(clamp((local - (i * dur) / Math.max(1, n)) / 0.28, 0, 1))) : 1;
+      const pop = isNew ? Math.max(0.4, back(clamp((local - (i * dur * 0.7) / Math.max(1, n)) / 0.28, 0, 1))) : 1; // pop starts when the bubble becomes visible (C2)
       c.save(); c.translate(bx + bw / 2, my + bh / 2); c.scale(Math.max(0.01, pop), Math.max(0.01, pop)); c.translate(-(bx + bw / 2), -(my + bh / 2));
       c.shadowColor = 'rgba(0,0,0,.18)'; c.shadowBlur = 6 * u; c.shadowOffsetY = 2 * u;
       c.fillStyle = m.mine ? '#dcf8c6' : '#ffffff';
@@ -1748,6 +2033,26 @@ export function mount(root) {
   }
 
   function bigText(c, txt, x, y, fs, fill, stroke, u, font = `"Baloo Da 2", "${FONT}"`) { c.font = `800 ${fs}px ${font}, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = fs * 0.16; c.strokeStyle = stroke; c.strokeText(txt, x, y); c.fillStyle = fill; c.fillText(txt, x, y); }
+  // Wrap + shrink + grapheme-ellipsise big display text to a width
+  // and line budget (C10: outro/title text used to run off-frame or
+  // lose its ending silently).
+  function fittedBigLines(c, txt, maxW, baseFs, minFs, font, maxLines = 2) {
+    let fs = baseFs; c.font = `800 ${fs}px ${font}, sans-serif`;
+    let lines = wrap(c, String(txt || ''), maxW);
+    while (lines.length && (lines.length > maxLines || Math.max(...lines.map((l) => c.measureText(l).width)) > maxW) && fs > minFs) {
+      fs = Math.max(minFs, fs - 2); c.font = `800 ${fs}px ${font}, sans-serif`; lines = wrap(c, String(txt || ''), maxW);
+    }
+    if (lines.length > maxLines) {
+      const last = fitTextToWidth(lines.slice(maxLines - 1).join(' '), maxW, (x) => c.measureText(x).width);
+      lines = [...lines.slice(0, maxLines - 1), last];
+    }
+    return { lines, fs };
+  }
+  function drawFittedBigText(c, txt, cx, y, baseFs, maxW, fill, stroke, u, font = `"${FONT}"`, maxLines = 2) {
+    const { lines, fs } = fittedBigLines(c, txt, maxW, baseFs, Math.max(16 * u, baseFs * 0.45), font, maxLines);
+    lines.forEach((l, i) => bigText(c, l, cx, y + (i - (lines.length - 1) / 2) * fs * 1.18, fs, fill, stroke, u, font));
+    return lines.length * fs * 1.18;
+  }
   function drawTitle(c, W, H, sc, local, u, idx) {
     const nxt = vis().slice(idx + 1).find((s) => s.type === 'story');
     const bgId = sc.bg || (nxt ? nxt.bg : 'yard');
@@ -1758,7 +2063,8 @@ export function mount(root) {
     const tl = titleLayout(W, H, local); const p = tl.scale; const title = sc.text || P.story.title || 'গল্প';
     let fs = tl.baseFs; c.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`;
     let tLines = wrap(c, title, W * 0.88);
-    while ((tLines.length > 3 || Math.max(...tLines.map((l) => c.measureText(l).width)) > W * 0.9) && fs > tl.minFs) { fs -= 4 * u; c.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; tLines = wrap(c, title, W * 0.88); }
+    while ((tLines.length > 3 || Math.max(...tLines.map((l) => c.measureText(l).width)) > W * 0.9) && fs > 24 * u) { fs = Math.max(24 * u, fs - 4 * u); c.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; tLines = wrap(c, title, W * 0.88); }
+    if (tLines.length > 3) tLines = [...tLines.slice(0, 2), fitTextToWidth(tLines.slice(2).join(' '), W * 0.88, (x) => c.measureText(x).width)];
     const lineY = (i) => (i - (tLines.length - 1) / 2) * fs * 1.12;
     c.save(); c.translate(tl.cx, tl.cy); c.scale(p, p);
     if (P.model === 'explainer') { c.save(); c.rotate(local * 0.2); c.fillStyle = 'rgba(255,214,0,.18)'; for (let i = 0; i < 16; i += 1) { c.rotate(Math.PI / 8); c.beginPath(); c.moveTo(0, 0); c.lineTo(W, -60 * u); c.lineTo(W, 60 * u); c.fill(); } c.restore(); const tw = Math.max(...tLines.map((l) => c.measureText(l).width)) + 80 * u; const th = fs * 1.12 * tLines.length + fs * 0.5; c.fillStyle = '#d6202a'; c.beginPath(); c.roundRect(-tw / 2, -th / 2, tw, th, 18 * u); c.fill(); tLines.forEach((l, i) => bigText(c, l, 0, lineY(i) + 4 * u, fs, '#ffffff', '#000', u)); }
@@ -1766,20 +2072,28 @@ export function mount(root) {
     else if (P.model === 'village') { tLines.forEach((l, i) => { bigText(c, l, 3 * u, lineY(i) + 4 * u, fs, '#d6202a', '#000', u); bigText(c, l, 0, lineY(i), fs, '#ffd400', '#000', u); }); }
     else tLines.forEach((l, i) => bigText(c, l, 0, lineY(i), fs, '#ffd400', '#000', u));
     c.restore();
-    const sub = sc.emotion || P.story.hook || ''; if (sub) { const a = clamp((local - 0.6) / 0.5, 0, 1); c.globalAlpha = a; c.font = `700 ${tl.subFs}px "${FONT}", sans-serif`; const ls = wrap(c, sub, W * 0.84).slice(0, 2); ls.forEach((l, i) => bigText(c, l, tl.cx, tl.subY + i * tl.subFs * 1.35, tl.subFs, '#ffffff', 'rgba(0,0,0,.8)', u, `"${FONT}"`)); c.globalAlpha = 1; }
+    const sub = sc.emotion || P.story.hook || ''; if (sub) { const a = clamp((local - 0.6) / 0.5, 0, 1); c.globalAlpha = a; c.font = `700 ${tl.subFs}px "${FONT}", sans-serif`; drawFittedBigText(c, sub, tl.cx, tl.subY, tl.subFs, W * 0.84, '#ffffff', 'rgba(0,0,0,.8)', u, `"${FONT}"`, 2); c.globalAlpha = 1; }
   }
   function drawOutro(c, W, H, sc, local, u, tt) {
     const g = c.createLinearGradient(0, 0, 0, H); const pal = { family: ['#2d4b3a', '#13251c'], village: ['#14532d', '#052e16'], horror: ['#2a0a0d', '#0a0204'], explainer: ['#1f4a55', '#0f2a31'] }[P.model] || ['#2d4b3a', '#13251c']; g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
     drawParticles(c, W, H, P.model === 'horror' ? 'fog' : 'sparkle', tt, u);
-    const main = P.chars.find((ch) => !ch.ghost) || P.chars[0]; if (main) { c.save(); const sx = W >= H ? W * 0.22 : W * 0.5; const gy = W >= H ? H * 0.94 : H * 0.62; drawChar(c, main, sx, gy, (W >= H ? H : W * 1.2) / 620, { expr: 'happy', pose: 'wave', t: tt, dir: 1, cel: P.model === 'village' }); c.restore(); }
-    const cx = W >= H ? W * 0.62 : W / 2; const p = Math.max(0.35, back(clamp(local / 0.5, 0, 1)));
-    c.save(); c.translate(cx, H * (W >= H ? 0.3 : 0.12)); c.scale(p, p); bigText(c, sc.text && sc.text.trim() ? sc.text.trim() : 'গল্পটা ভালো লাগলে', 0, 0, 52 * u, '#ffffff', '#000', u, `"${FONT}"`); c.restore();
-    const bp = Math.max(0.35, back(clamp((local - 0.4) / 0.5, 0, 1))); const pulse = 1 + Math.sin(tt * 6) * 0.04; c.save(); c.translate(cx, H * (W >= H ? 0.5 : 0.22)); c.scale(bp * pulse, bp * pulse); c.fillStyle = '#e0141b'; c.beginPath(); c.roundRect(-190 * u, -48 * u, 380 * u, 96 * u, 18 * u); c.fill(); bigText(c, 'সাবস্ক্রাইব করুন', 0, 2 * u, 44 * u, '#ffffff', 'rgba(0,0,0,.3)', u, `"${FONT}"`); c.restore();
-    const bell = clamp((local - 0.9) / 0.4, 0, 1); if (bell > 0) { c.save(); c.translate(cx + 240 * u, H * (W >= H ? 0.5 : 0.22)); c.rotate(Math.sin(tt * 12) * 0.25 * bell); c.scale(bell, bell); c.fillStyle = '#ffd34d'; c.strokeStyle = '#000'; c.lineWidth = 4 * u; c.beginPath(); c.moveTo(-24 * u, 18 * u); c.quadraticCurveTo(-24 * u, -30 * u, 0, -30 * u); c.quadraticCurveTo(24 * u, -30 * u, 24 * u, 18 * u); c.closePath(); c.fill(); c.stroke(); c.beginPath(); c.arc(0, 24 * u, 7 * u, 0, Math.PI * 2); c.fill(); c.stroke(); c.restore(); }
-    const ch = P.settings.channel; if (ch) { c.globalAlpha = clamp((local - 0.8) / 0.5, 0, 1); bigText(c, ch, cx, H * (W >= H ? 0.68 : 0.32), 36 * u, '#ffd400', '#000', u, `"${FONT}"`); c.globalAlpha = 1; }
-    if (sc.emotion && sc.emotion.trim()) { c.globalAlpha = clamp((local - 1) / 0.5, 0, 1); bigText(c, sc.emotion.trim(), cx, H * (W >= H ? 0.78 : 0.4), 30 * u, '#ffffff', 'rgba(0,0,0,.8)', u, `"${FONT}"`); c.globalAlpha = 1; }
+    // V1: text and character in disjoint bands (outroLayout) — the
+    // subscribe plate / channel name can no longer sit on the face.
+    const ol = outroLayout(W, H);
+    const main = P.chars.find((ch) => !ch.ghost) || P.chars[0];
+    if (main) { c.save(); drawChar(c, main, ol.charX, ol.charGround, ol.charScale, { expr: 'happy', pose: 'wave', t: tt, dir: 1, cel: P.model === 'village' }); c.restore(); }
+    const cx = ol.textCx; const p = Math.max(0.35, back(clamp(local / 0.5, 0, 1)));
+    c.save(); c.translate(cx, ol.mainY); c.scale(p, p);
+    drawFittedBigText(c, sc.text && sc.text.trim() ? sc.text.trim() : 'গল্পটা ভালো লাগলে', 0, 0, 52 * u, ol.textMaxW / p, '#ffffff', '#000', u, `"${FONT}"`, 1);
+    c.restore();
+    const bp = Math.max(0.35, back(clamp((local - 0.4) / 0.5, 0, 1))); const pulse = 1 + Math.sin(tt * 6) * 0.04;
+    c.save(); c.translate(cx, ol.buttonY); c.scale(bp * pulse, bp * pulse); c.fillStyle = '#e0141b'; c.beginPath(); c.roundRect(-ol.buttonHalfW, -48 * u, ol.buttonHalfW * 2, 96 * u, 18 * u); c.fill();
+    drawFittedBigText(c, 'সাবস্ক্রাইব করুন', 0, 2 * u, 44 * u, ol.buttonHalfW * 2 - 28 * u, '#ffffff', 'rgba(0,0,0,.3)', u, `"${FONT}"`, 1);
+    c.restore();
+    const bell = clamp((local - 0.9) / 0.4, 0, 1); if (bell > 0) { c.save(); c.translate(ol.bellX, ol.buttonY); c.rotate(Math.sin(tt * 12) * 0.25 * bell); c.scale(bell, bell); c.fillStyle = '#ffd34d'; c.strokeStyle = '#000'; c.lineWidth = 4 * u; c.beginPath(); c.moveTo(-24 * u, 18 * u); c.quadraticCurveTo(-24 * u, -30 * u, 0, -30 * u); c.quadraticCurveTo(24 * u, -30 * u, 24 * u, 18 * u); c.closePath(); c.fill(); c.stroke(); c.beginPath(); c.arc(0, 24 * u, 7 * u, 0, Math.PI * 2); c.fill(); c.stroke(); c.restore(); }
+    const ch = P.settings.channel; if (ch) { c.globalAlpha = clamp((local - 0.8) / 0.5, 0, 1); drawFittedBigText(c, ch, cx, ol.channelY, 36 * u, ol.textMaxW, '#ffd400', '#000', u, `"${FONT}"`, 1); c.globalAlpha = 1; }
+    if (sc.emotion && sc.emotion.trim()) { c.globalAlpha = clamp((local - 1) / 0.5, 0, 1); drawFittedBigText(c, sc.emotion.trim(), cx, ol.emotionY, 30 * u, ol.textMaxW, '#ffffff', 'rgba(0,0,0,.8)', u, `"${FONT}"`, 1); c.globalAlpha = 1; }
   }
-
   function drawInfo(c, W, H, sc, local, u) {
     const pal = P.model === 'horror' ? ['#4a2a2e', '#1a0c0e'] : P.model === 'explainer' ? ['#2f8f7f', '#123f48'] : P.model === 'village' ? ['#2f7a5c', '#123f2e'] : ['#5f8f86', '#1f4a55'];
     const g = c.createRadialGradient(W / 2, H * 0.4, 0, W / 2, H * 0.4, Math.max(W, H) * 0.7); g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
@@ -1790,11 +2104,11 @@ export function mount(root) {
     const L = inf.layout || 'icons'; const gap = Math.min(0.6, Math.max(0.2, (Math.max(1, sc.end - sc.start) - 1.2) / Math.max(1, lines.length)));
     const appear = (i) => Math.max(0.3, back(clamp((local - 0.35 - i * gap) / 0.4, 0, 1)));
     const bn = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
-    const fit = (txt, maxW) => { let t2 = String(txt || ''); if (c.measureText(t2).width <= maxW) return t2; while (t2.length > 1 && c.measureText(`${t2}…`).width > maxW) t2 = t2.slice(0, -1); return `${t2}…`; };
+    const fit = (txt, maxW) => fitTextToWidth(txt, maxW, (x) => c.measureText(x).width);
     if (L === 'icons') { const n = lines.length; const perRow = W < H ? 2 : Math.min(n, 4); const rows = Math.ceil(n / perRow); const cellW = Math.min(W / (perRow + 0.4), 330 * u); lines.forEach((l, i) => { const r = Math.floor(i / perRow); const cIn = i % perRow; const rowN = Math.min(perRow, n - r * perRow); const x = W / 2 + (cIn - (rowN - 1) / 2) * cellW; const y = rows > 1 ? H * 0.3 + r * Math.min(H * 0.26, (H * 0.52) / Math.max(1, rows - 1)) : H * 0.46; const a = appear(i); if (a <= 0) return; c.save(); c.globalAlpha = clamp(a, 0, 1); c.translate(x, y + Math.sin(local * 2 + i) * 4 * u); c.scale(a, a); drawIcon(c, ICONS.includes(l[0]) ? l[0] : 'question', 0, 0, 120 * u); c.fillStyle = '#d23b3f'; c.beginPath(); c.arc(0, 92 * u, 20 * u, 0, Math.PI * 2); c.fill(); c.fillStyle = '#fff'; c.font = `800 ${22 * u}px "${FONT}", sans-serif`; c.fillText(bn(i + 1), 0, 93 * u); if (l[1]) { c.font = `700 ${28 * u}px "${FONT}", sans-serif`; c.lineWidth = 6 * u; c.strokeStyle = 'rgba(0,0,0,.55)'; const lab = fit(l[1], cellW * 0.94); c.strokeText(lab, 0, 140 * u); c.fillStyle = '#fff'; c.fillText(lab, 0, 140 * u); } c.restore(); }); }
     if (L === 'bullets' || L === 'table') { const top = H * 0.27; const rowH = Math.min(78 * u, (H * 0.48) / Math.max(1, lines.length)); const boxW = Math.min(W * 0.84, 980 * u); lines.forEach((l, i) => { const a = clamp(appear(i), 0, 1); if (a <= 0) return; const y = top + i * rowH; const isTotal = L === 'table' && i === lines.length - 1 && /মোট|total/i.test(l[0]); c.save(); c.globalAlpha = a; c.translate((1 - a) * -40 * u, 0); c.fillStyle = isTotal ? '#ffe066' : 'rgba(255,255,255,.92)'; c.strokeStyle = '#1b1410'; c.lineWidth = 3 * u; c.beginPath(); c.roundRect(W / 2 - boxW / 2, y, boxW, rowH * 0.82, 14 * u); c.fill(); c.stroke(); c.fillStyle = '#1b1410'; c.font = `700 ${Math.min(32 * u, rowH * 0.42)}px "${FONT}", sans-serif`; c.textAlign = 'left'; if (L === 'bullets') { drawIcon(c, 'check', W / 2 - boxW / 2 + 36 * u, y + rowH * 0.41, rowH * 0.55); c.fillText(fit(l[0], boxW - 110 * u), W / 2 - boxW / 2 + 72 * u, y + rowH * 0.43); } else { c.fillText(fit(l[0], boxW * 0.62), W / 2 - boxW / 2 + 24 * u, y + rowH * 0.43); c.textAlign = 'right'; c.fillText(fit(l[1] || '', boxW * 0.3), W / 2 + boxW / 2 - 24 * u, y + rowH * 0.43); } c.restore(); }); }
-    if (L === 'counter') { const l = lines[0] || ['100000', '']; const target = parseFloat(String(l[0]).replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[^\d.]/g, '')) || 0; const p = ease(clamp((local - 0.4) / 1.6, 0, 1)); const v = Math.round(target * p).toLocaleString('bn-BD'); let cfs = 120 * u; c.font = `800 ${cfs}px "${FONT}", sans-serif`; const txt = `${l[2] || ''}${v}`; while (c.measureText(txt).width > W * 0.72 && cfs > 36 * u) { cfs -= 6 * u; c.font = `800 ${cfs}px "${FONT}", sans-serif`; } c.lineWidth = 10 * u; c.strokeStyle = '#1b1410'; c.strokeText(txt, W / 2, H * 0.45); c.fillStyle = '#ffe066'; c.fillText(txt, W / 2, H * 0.45); if (l[1]) { c.font = `700 ${40 * u}px "${FONT}", sans-serif`; c.fillStyle = '#fff'; c.fillText(fit(l[1], W * 0.84), W / 2, H * 0.62); } drawIcon(c, 'coin', W / 2 - Math.min(W * 0.36, 520 * u), H * 0.45 + Math.sin(local * 3) * 6 * u, 110 * u); }
-    if (L === 'compare') { const num = (s) => parseFloat(String(s || '0').replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[^\d.]/g, '')) || 0; const vals = lines.map((l) => num(l[1])); const max = Math.max(1, ...vals); const n = lines.length; const bwid = Math.min(180 * u, (W * 0.7) / Math.max(1, n)); const baseY = H * 0.76; const maxH = H * 0.42; lines.forEach((l, i) => { const a = clamp(appear(i), 0, 1); const x = W / 2 + (i - (n - 1) / 2) * Math.min(bwid * 1.5, (W * 0.84) / Math.max(1, n)); const hh = maxH * (vals[i] / max) * a; c.fillStyle = ['#ffd34d', '#7cc576', '#f08a6a', '#6fa8dc', '#c27bd8'][i % 5]; c.strokeStyle = '#1b1410'; c.lineWidth = 3 * u; c.beginPath(); c.roundRect(x - bwid / 2, baseY - hh, bwid, hh, 10 * u); c.fill(); c.stroke(); c.fillStyle = '#fff'; c.font = `800 ${30 * u}px "${FONT}", sans-serif`; if (a > 0.5) c.fillText(l[1] || '', x, baseY - hh - 26 * u); c.font = `700 ${26 * u}px "${FONT}", sans-serif`; c.fillText(fit(l[0], Math.min(bwid * 1.5, (W * 0.84) / Math.max(1, n))), x, baseY + 34 * u); }); }
+    if (L === 'counter') { const l = lines[0] || ['100000', '']; const target = parseInfoNumber(l[0]) || 0; const p = ease(clamp((local - 0.4) / 1.6, 0, 1)); const v = Math.round(target * p).toLocaleString('bn-BD'); let cfs = 120 * u; c.font = `800 ${cfs}px "${FONT}", sans-serif`; const txt = `${l[2] || ''}${v}`; while (c.measureText(txt).width > W * 0.72 && cfs > 36 * u) { cfs -= 6 * u; c.font = `800 ${cfs}px "${FONT}", sans-serif`; } c.lineWidth = 10 * u; c.strokeStyle = '#1b1410'; c.strokeText(txt, W / 2, H * 0.45); c.fillStyle = '#ffe066'; c.fillText(txt, W / 2, H * 0.45); if (l[1]) { c.font = `700 ${40 * u}px "${FONT}", sans-serif`; c.fillStyle = '#fff'; c.fillText(fit(l[1], W * 0.84), W / 2, H * 0.62); } drawIcon(c, 'coin', W / 2 - Math.min(W * 0.36, 520 * u), H * 0.45 + Math.sin(local * 3) * 6 * u, 110 * u); }
+    if (L === 'compare') { const num = (s) => parseInfoNumber(s) || 0; const vals = lines.map((l) => num(l[1])); const max = Math.max(1, ...vals.map((v) => Math.abs(v))); const n = lines.length; const bwid = Math.min(180 * u, (W * 0.7) / Math.max(1, n)); const baseY = H * 0.76; const maxH = H * 0.42; lines.forEach((l, i) => { const a = clamp(appear(i), 0, 1); const x = W / 2 + (i - (n - 1) / 2) * Math.min(bwid * 1.5, (W * 0.84) / Math.max(1, n)); const hh = maxH * (Math.abs(vals[i]) / max) * a; c.fillStyle = ['#ffd34d', '#7cc576', '#f08a6a', '#6fa8dc', '#c27bd8'][i % 5]; c.strokeStyle = '#1b1410'; c.lineWidth = 3 * u; c.beginPath(); c.roundRect(x - bwid / 2, baseY - hh, bwid, hh, 10 * u); c.fill(); c.stroke(); c.fillStyle = '#fff'; c.font = `800 ${30 * u}px "${FONT}", sans-serif`; if (a > 0.5) c.fillText(l[1] || '', x, baseY - hh - 26 * u); c.font = `700 ${26 * u}px "${FONT}", sans-serif`; c.fillText(fit(l[0], Math.min(bwid * 1.5, (W * 0.84) / Math.max(1, n))), x, baseY + 34 * u); }); }
     const txt = sceneSubText(sc); if (txt && capLayers(sc).bottom) drawBottomCaption(c, W, H, txt, local, sc.end - sc.start, u);
   }
 
@@ -1826,7 +2140,7 @@ export function mount(root) {
   let tlCacheKey = '';
   function drawTimeline() {
     const tl = $('.tl'); const sc = vis();
-    const cacheKey = `${tl.clientWidth}|${selScene}|${sc.map((x) => `${x.id}:${x.start.toFixed(2)}-${x.end.toFixed(2)}:${x.type}:${x.speaker}:${currentClip(x) ? 1 : clips.has(x.id) ? 2 : 0}:${stripName(x.text).slice(0, 42)}`).join('|')}`;
+    const cacheKey = `${tl.clientWidth}|${selScene}|${sc.map((x) => `${x.id}:${x.start.toFixed(2)}-${x.end.toFixed(2)}:${x.type}:${x.speaker}:${currentClip(x) ? 1 : clips.has(x.id) ? 2 : 0}:${graphemeSlice(stripName(x.text), 42)}`).join('|')}`;
     if (cacheKey === tlCacheKey && tl.querySelector('.tlPlay')) {
       const layout0 = timelineLayout(sc, tl.clientWidth || 600);
       tl.querySelector('.tlPlay').style.left = `${timelinePlayheadX(sc, layout0, t)}px`;
@@ -1839,8 +2153,8 @@ export function mount(root) {
       const it = layout.items[i];
       const spk = charById(s.speaker);
       const head = `${bnNum(i + 1)} · ${s.type === 'story' || s.type === 'chat' ? (spk ? spk.name : 'ন্যারেটর') : (TYPES[s.type] || s.type)}`;
-      const snippet = stripName(s.text).trim().slice(0, 42);
-      const tip = `${i + 1}. ${TYPES[s.type] || s.type}${s.type === 'story' || s.type === 'chat' ? ` · ${spk ? spk.name : 'ন্যারেটর'}` : ''} — ${stripName(s.text).slice(0, 160)}`;
+      const snippet = graphemeSlice(stripName(s.text).trim(), 42);
+      const tip = `${i + 1}. ${TYPES[s.type] || s.type}${s.type === 'story' || s.type === 'chat' ? ` · ${spk ? spk.name : 'ন্যারেটর'}` : ''} — ${graphemeSlice(stripName(s.text), 160)}`;
       return `<div data-si="${i}" title="${U.esc(tip)}" style="position:absolute;top:4px;bottom:4px;left:${it.left}px;width:${Math.max(10, it.width - 2)}px;background:${typeColor(s)};border-radius:6px;${i === selScene ? 'outline:3px solid #111;outline-offset:-1px;' : ''}font-size:11px;line-height:1.35;color:#fff;overflow:hidden;padding:3px 6px;box-sizing:border-box"><div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${currentClip(s) ? '🔊 ' : clips.has(s.id) ? '↻ ' : ''}${U.esc(head)}</div><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.92">${U.esc(snippet)}</div></div>`;
     }).join('');
     const px = timelinePlayheadX(sc, layout, t);
@@ -1914,7 +2228,7 @@ export function mount(root) {
   function voicedRanges() {
     if (voiceMode === 'upload' && voice) return [[0, voice.duration]];
     if (voiceMode === 'ai') {
-      const ranges = vis().filter((sc) => currentClip(sc)).map((sc) => [sc.start, sc.end]).sort((x, y) => x[0] - y[0]);
+      const ranges = vis().filter((sc) => currentClip(sc)).map((sc) => [sc.start, Math.min(sc.end, sc.start + clipEffDur(currentClip(sc)))]).sort((x, y) => x[0] - y[0]);
       return ranges.reduce((acc, r) => { const last = acc[acc.length - 1]; if (last && r[0] <= last[1] + 0.4) last[1] = Math.max(last[1], r[1]); else acc.push([...r]); return acc; }, []);
     }
     return [];
@@ -1941,7 +2255,22 @@ export function mount(root) {
     liveMusicGain.gain.cancelScheduledValues(now);
     scheduleMusicGain(liveMusicGain, cur, now, total());
   }
-  function scheduleVoice(ac, dest, from, offsetAt) { if (voiceMode === 'upload' && voice) { const src = ac.createBufferSource(); src.buffer = voice; src.connect(dest); src.start(offsetAt, Math.min(from, voice.duration)); } if (voiceMode === 'ai') vis().forEach((sc) => { const cl = currentClip(sc); if (!cl || sc.end <= from) return; const src = ac.createBufferSource(); src.buffer = cl.buf; src.connect(dest); const into = Math.max(0, from - sc.start); if (into >= cl.buf.duration) return; src.start(offsetAt + Math.max(0, sc.start - from), into); }); }
+  function scheduleVoice(ac, dest, from, offsetAt) {
+    if (voiceMode === 'upload' && voice) { const src = ac.createBufferSource(); src.buffer = voice; src.connect(dest); src.start(offsetAt, Math.min(from, voice.duration)); }
+    if (voiceMode === 'ai') vis().forEach((sc) => {
+      const cl = currentClip(sc); if (!cl || sc.end <= from) return;
+      const aud = clipAudible(cl);
+      const into = Math.max(0, from - sc.start); // seconds into the audible part
+      if (into >= aud.length) return;
+      // B-04/A1: start at the audible start, stop at the earlier of
+      // the audible end and the scene end — a clip longer than its
+      // (manual/SRT) scene can never talk over the next line.
+      const playDur = Math.min(aud.length - into, sc.end - Math.max(from, sc.start));
+      if (playDur <= 0.01) return;
+      const src = ac.createBufferSource(); src.buffer = cl.buf; src.connect(dest);
+      src.start(offsetAt + Math.max(0, sc.start - from), aud.start + into, playDur);
+    });
+  }
   function scheduleSfx(ac, dest, from, until, offsetAt) {
     vis().forEach((sc) => {
       if (!sc.sfx || sc.sfx === 'none' || sc.end <= from || sc.start >= until) return;
@@ -2021,7 +2350,7 @@ export function mount(root) {
     step();
   };
   const opt = (arr, v, labels) => arr.map((k) => `<option value="${k}" ${k === v ? 'selected' : ''}>${labels ? labels[k] || k : k}</option>`).join('');
-  const retimeAll = () => { let acc = 0; vis().forEach((s) => { const cl = currentClip(s); const manual = s.durManual && Number.isFinite(s.end - s.start) && s.end - s.start >= 0.05 ? s.end - s.start : null; const d = manual != null ? manual : estimateSceneSeconds(s, stripName, cl ? cl.buf.duration : null); s.start = acc; s.end = acc + d; acc += d; }); };
+  const retimeAll = () => { let acc = 0; vis().forEach((s) => { const cl = currentClip(s); const manual = s.durManual && Number.isFinite(s.end - s.start) && s.end - s.start >= 0.05 ? s.end - s.start : null; const eff = cl ? clipEffDur(cl) : null; const base = estimateSceneSeconds(s, stripName, eff); const narr = cl ? eff + 0.3 : estimateLineSeconds(stripName(s.text)); const d = manual != null ? manual : adjustedSceneSeconds(s, base, narr); s.start = acc; s.end = acc + d; acc += d; }); };
   // Snapshot for delete / auto-arrange undo (scenes + chars + clips).
   const pushUndo = (label) => { undoStack.push({ label, scenes: JSON.parse(JSON.stringify(vis())), chars: JSON.parse(JSON.stringify(P.chars)), clips: [...clips.entries()], selScene, selChar, t, voiceMode, hadUpload: !!voice }); if (undoStack.length > 10) undoStack.shift(); };
   const doUndo = () => { const u2 = undoStack.pop(); if (!u2) return; pendingDeleteId = null; P.scenes = u2.scenes; P.chars = u2.chars; clips.clear(); u2.clips.forEach(([k, v]) => clips.set(k, v)); selScene = clamp(u2.selScene, 0, Math.max(0, vis().length - 1)); selChar = P.chars.some((c) => c.id === u2.selChar) ? u2.selChar : (P.chars[0] ? P.chars[0].id : selChar); t = clamp(Number(u2.t) || 0, 0, total()); voiceMode = u2.voiceMode === 'upload' && voice ? 'upload' : u2.voiceMode === 'ai' && clips.size ? 'ai' : u2.voiceMode === 'none' ? 'none' : clips.size ? 'ai' : 'none'; retimeAll(); invalidateExport(); renderChars(); renderScenes(); syncExport(); draw(); saveAutosave(true); st.textContent = `↩ Undone: ${u2.label} (ফিরিয়ে আনা হলো)`; };
@@ -2057,11 +2386,12 @@ export function mount(root) {
   let demoVoiceToken = 0;
   let demoSampleAudio = null; let demoSampleToken = 0; // single sample player (B14/#20)
   const stopDemoSample = () => { demoSampleToken += 1; if (demoSampleAudio) { try { demoSampleAudio.pause(); demoSampleAudio.currentTime = 0; } catch { /* already stopped */ } demoSampleAudio = null; } };
-  async function attachInjectedDemoVoice(key) {
-    demoVoiceAttaching = true;
-    try { return await attachInjectedDemoVoiceInner(key); } finally { demoVoiceAttaching = false; }
+  async function attachInjectedDemoVoice(key, opts = {}) {
+    demoVoiceAttaching += 1; // refcount: concurrent attaches cannot clear each other's busy flag (B-02)
+    try { return await attachInjectedDemoVoiceInner(key, opts); } finally { demoVoiceAttaching = Math.max(0, demoVoiceAttaching - 1); }
   }
-  async function attachInjectedDemoVoiceInner(key) {
+  async function attachInjectedDemoVoiceInner(key, opts = {}) {
+    const stopped = () => !!(opts.shouldStop && opts.shouldStop());
     const token = ++demoVoiceToken;
     const assets = DEMO_VOICE_ASSETS[key] || [];
     const scenes = vis();
@@ -2088,8 +2418,10 @@ export function mount(root) {
       if (a) { usedFiles.add(a.f); jobs.push({ a, sc, text: stripName(sc.text), speaker: sc.speaker || '', key: clipKey(sc) }); }
     });
     if (!jobs.length) return { attached: 0, total: assets.length, failed: 0 };
+    if (stopped()) return { attached: 0, total: assets.length, failed: 0, stopped: true };
     let data = null;
     try { data = (await import(`./demo_voice_data/${key}.js`)).default; } catch { data = null; }
+    if (stopped()) return { attached: 0, total: assets.length, failed: 0, stopped: true }; // Stop during chunk load attaches nothing (B-09)
     if (!data) {
       // B6: honest failure — never silently fall through to paid TTS
       // for unedited demo lines.
@@ -2107,16 +2439,20 @@ export function mount(root) {
           const bin = atob(b64); const bytes = new Uint8Array(bin.length);
           for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
           const buf = await ac.decodeAudioData(bytes.buffer);
-          if (token !== demoVoiceToken || lastDemoKey !== key) return; // project changed mid-load
+          if (stopped() || token !== demoVoiceToken || lastDemoKey !== key) return; // stopped / project changed mid-load
           // Edited during attach (or scene removed) -> skip; the edited
           // line stays unvoiced for normal generation (B5/#1).
           if (!vis().includes(sc) || (sc.speaker || '') !== job.speaker || stripName(sc.text) !== job.text || clipKey(sc) !== capturedKey) return;
-          clips.set(sc.id, { buf, env: envelope(buf), key: job.key, injected: true });
+          const env2 = envelope(buf); clips.set(sc.id, { buf, env: env2, audible: audibleClipRange(env2, buf.duration), key: job.key, injected: true });
           attached += 1;
         } catch { /* counted below as failed; no paid fallback for unedited lines */ }
       }));
     } finally { ac.close(); }
-    const failed = jobs.length - attached;
+    const failed = stopped() ? 0 : jobs.length - attached;
+    if (stopped()) {
+      if (attached && token === demoVoiceToken) { voiceMode = 'ai'; retimeAll(); invalidateExport(); refreshAll(); }
+      return { attached, total: assets.length, failed: 0, stopped: true };
+    }
     if (token === demoVoiceToken && attached) {
       voiceMode = 'ai'; retimeAll(); invalidateExport(); refreshAll();
       st.textContent = `✓ Demo voice ready — ${attached}/${assets.length} pre-made lines attached, no voice limit used. Press play or export. (ভয়েস তৈরি, লিমিট খরচ হয়নি)`;
@@ -2143,6 +2479,7 @@ export function mount(root) {
   // demo lines never reach TTS.
   async function generateDemoVoice() {
     if (voiceState === 'running') return;
+    if (demoVoiceAttaching > 0) { st.textContent = '⚠ Pre-made demo voice is already attaching — wait for it to finish. (ডেমো ভয়েস লাগানো হচ্ছে)'; return; }
     const key = lastDemoKey || P.genre;
     const r = await attachInjectedDemoVoice(key);
     const need = vis().filter((sc) => (sc.type === 'story' || sc.type === 'info' || sc.type === 'chat') && stripName(sc.text).trim());
@@ -2152,7 +2489,10 @@ export function mount(root) {
     // Only edited / non-demo lines may fall through to generation.
     const uneditedMissing = vis().filter((sc) => (DEMO_VOICE_ASSETS[key] || []).some((a) => a.h === demoVoiceHash(sc.speaker, stripName(sc.text))) && !currentClip(sc)); // identity, not index (#4)
     if (uneditedMissing.length) {
-      st.textContent = `⚠ Pre-made demo voice is unavailable for ${uneditedMissing.length} unedited line(s), so nothing was generated and no voice limit was spent. Check your connection and press the demo voice button again to retry the pre-made clips; edited lines can be voiced in step 4. (আগে বানানো ভয়েস পাওয়া যায়নি, লিমিট খরচ হয়নি)`;
+      const dupMissing = planVoiceAllLines(uneditedMissing, key, stripName).premadeDuplicates.length;
+      st.textContent = dupMissing >= uneditedMissing.length
+        ? `⚠ ${dupMissing} copied demo line(s) have no second pre-made clip, so nothing was generated and no voice limit was spent. Voice that one line explicitly in step 5, edit it, or delete the copy — pressing this button again cannot attach it. (কপি করা লাইনের দ্বিতীয় ভয়েস নেই)`
+        : `⚠ Pre-made demo voice is unavailable for ${uneditedMissing.length} unedited line(s), so nothing was generated and no voice limit was spent. Check your connection and press the demo voice button again to retry the pre-made clips; edited lines can be voiced in step 4. (আগে বানানো ভয়েস পাওয়া যায়নি, লিমিট খরচ হয়নি)`;
       renderModel();
       return r;
     }
@@ -2213,7 +2553,7 @@ export function mount(root) {
     const demoNeed = vis().filter((sc) => (sc.type === 'story' || sc.type === 'info' || sc.type === 'chat') && stripName(sc.text).trim());
     const demoDone = demoNeed.filter((sc) => currentClip(sc)).length;
     const demoAssets = lastDemoKey ? (DEMO_VOICE_ASSETS[lastDemoKey] || []) : [];
-    const demoBanner = lastDemoKey && P.genre === lastDemoKey ? `<div class="card col" style="border:2px solid #10B981"><b>🎙 Demo voice — “${U.esc(P.story.title || DEMO_STORIES[lastDemoKey].title)}” (${demoDone}/${demoNeed.length} lines voiced)</b><div class="small muted">${demoDone >= demoNeed.length && demoNeed.length ? 'All demo lines are voiced with pre-made clips — press play, or export with voice. No voice limit was used. (সব লাইনের ভয়েস হয়েছে, লিমিট খরচ হয়নি)' : `Pre-made demo voice is built in (${demoAssets.length} clips) — attach it instantly, no voice limit or API key used. Only lines you edit need generating. (ভয়েস বানানোই আছে, লিমিট খরচ হবে না)`}</div><button data-a="demoVoice" ${voiceState === 'running' || (demoDone >= demoNeed.length && demoNeed.length) ? 'disabled' : ''}>${voiceState === 'running' ? 'Voicing… (ভয়েস হচ্ছে)' : demoDone ? '🎙 Attach remaining pre-made voice (বাকি ভয়েস)' : '🎙 Attach pre-made demo voice (ডেমো ভয়েস লাগান)'}</button></div>` : '';
+    const demoBanner = lastDemoKey && P.genre === lastDemoKey ? `<div class="card col" style="border:2px solid #10B981"><b>🎙 Demo voice — “${U.esc(P.story.title || DEMO_STORIES[lastDemoKey].title)}” (${demoDone}/${demoNeed.length} lines voiced)</b><div class="small muted">${demoDone >= demoNeed.length && demoNeed.length ? 'All demo lines are voiced with pre-made clips — press play, or export with voice. No voice limit was used. (সব লাইনের ভয়েস হয়েছে, লিমিট খরচ হয়নি)' : `Pre-made demo voice is built in (${demoAssets.length} clips) — attach it instantly, no voice limit or API key used. Only lines you edit need generating. (ভয়েস বানানোই আছে, লিমিট খরচ হবে না)`}</div><button data-a="demoVoice" ${voiceState === 'running' || demoVoiceAttaching > 0 || (demoDone >= demoNeed.length && demoNeed.length) ? 'disabled' : ''}>${voiceState === 'running' || demoVoiceAttaching > 0 ? 'Voicing… (ভয়েস হচ্ছে)' : demoDone ? '🎙 Attach remaining pre-made voice (বাকি ভয়েস)' : '🎙 Attach pre-made demo voice (ডেমো ভয়েস লাগান)'}</button></div>` : '';
     mp.innerHTML = `${aspectSelectorHtml('model')}${demoBanner}<div class="card col"><h3>🎨 Choose a model type (মডেল টাইপ বাছুন)</h3>
       <div class="small muted">One choice sets the story type, look, captions and format together. Selecting a type never replaces your scenes — load its demo story only with the demo button. Demo load asks first and can voice all lines (With voice, on by default). (টাইপ বাছলে গল্প বদলায় না)</div>
       ${groups}
@@ -2501,11 +2841,14 @@ export function mount(root) {
       <div style="max-height:260px;overflow-y:auto">${lines}</div>
       <div class="small muted">Your current project is unchanged until you confirm. Regenerate keeps your idea and adds a new version — earlier versions stay selectable above. (Confirm না করা পর্যন্ত প্রজেক্ট বদলাবে না।)</div>
       <div class="row" style="flex-wrap:wrap;gap:6px">${pendingStories.map((_, i) => `<button class="${i === pendingStoryIdx ? '' : 'sec'} small" data-a="storyVer${i}">Version ${i + 1}</button>`).join('')}</div>
-      <div class="row" style="flex-wrap:wrap;gap:6px"><button data-a="storyConfirm" ${aiRunning || voiceState === 'running' ? 'disabled' : ''}>✓ Confirm — use this story (এই গল্পটা নিন)</button><button class="sec" data-a="storyRegen" ${aiRunning || voiceState === 'running' ? 'disabled' : ''}>↻ Regenerate (আবার বানান)</button><button class="sec" data-a="storyDiscard" ${aiRunning ? 'disabled' : ''}>Discard (বাতিল)</button></div>${aiRunning ? '<div class="small muted">Writing a new version… Confirm/Discard unlock when it finishes. (নতুন সংস্করণ লেখা হচ্ছে)</div>' : ''}</div>`;
+      <div class="row" style="flex-wrap:wrap;gap:6px"><button data-a="storyConfirm" ${busyReason() ? 'disabled' : ''}>✓ Confirm — use this story (এই গল্পটা নিন)</button><button class="sec" data-a="storyRegen" ${busyReason() ? 'disabled' : ''}>↻ Regenerate (আবার বানান)</button><button class="sec" data-a="storyDiscard" ${aiRunning ? 'disabled' : ''}>Discard (বাতিল)</button></div>${aiRunning ? '<div class="small muted">Writing a new version… Confirm/Discard unlock when it finishes. (নতুন সংস্করণ লেখা হচ্ছে)</div>' : ''}</div>`;
   }
   async function confirmPendingStory() {
-    // B4: never confirm over a running regen / voice batch.
-    if (aiRunning || voiceState === 'running' || abort) { st.textContent = '⚠ Wait for the running generation/voice/export to finish before confirming. (চলমান কাজ শেষ হোক)'; return; }
+    // B-03: Confirm uses the same busy set as export — confirming
+    // over a single-line regen / attach / improve / AI character /
+    // file decode used to corrupt the new project.
+    const busy = busyReason();
+    if (busy) { st.textContent = `⚠ Wait for the running ${busy} to finish before confirming. (চলমান কাজ শেষ হোক)`; return; }
     const pv = pendingStories[pendingStoryIdx]; if (!pv) return;
     const S = P.story; const { outline } = pv;
     S.title = outline.title || ''; S.hook = outline.hook || '';
@@ -2526,7 +2869,11 @@ export function mount(root) {
     log(`✓ "${S.title}" applied — ${P.scenes.length} scenes, ${P.chars.length} characters, estimated length ~${fmt(est.seconds)}${pv.duplicatesRemoved ? ` · ${pv.duplicatesRemoved} repeated line(s) removed` : ''}${pv.qaWarnings.length ? ` · ⚠ ${pv.qaWarnings.join('; ')}` : ''}. (গল্প বসানো হয়েছে)`);
     if (S.withVoice) {
       log('Story applied ✓ — now voicing every line… (এখন ভয়েস হচ্ছে)');
-      try { await voiceAllLines(); } catch (err) { log(`Story applied ✓ but voice failed: ${err.message} — the story is safe; voice again in step 4. (গল্প ঠিক আছে, ভয়েস আবার করুন)`); }
+      try {
+        const v = await voiceAllLines();
+        if (v && v.running) log('Story applied ✓ but voice did not start (another voice job is running) — voice again in step 4. (গল্প ঠিক আছে, ভয়েস আবার করুন)');
+        else if (v && v.done < v.total) log(`Story applied ✓ but voice is ${v.done}/${v.total} — the story is safe; voice the rest in step 4. (গল্প ঠিক আছে, বাকি ভয়েস ধাপ ৪-এ করুন)`);
+      } catch (err) { log(`Story applied ✓ but voice failed: ${err.message} — the story is safe; voice again in step 4. (গল্প ঠিক আছে, ভয়েস আবার করুন)`); }
     } else {
       log(`✓ "${S.title}" applied — now build the AI voice in step 4. (এখন ধাপ ৪-এ ভয়েস বানান।)`);
     }
@@ -2560,7 +2907,7 @@ export function mount(root) {
         return chars.find((c) => c.name === n) || null;
       };
       const out = [baseScene({ type: 'title', text: outline.title || 'গল্প', emotion: outline.hook || '' })];
-      const stt = { prevTail: '', lastBg: '' };
+      const stt = { prevTail: '', lastBg: '', lastLight: '', prevCastIds: [] };
       const qaParts = [];
       for (let pi = 0; pi < outline.parts.length; pi += 1) {
         if (me.signal.aborted) throw new Error('Stopped (থামানো হয়েছে)');
@@ -2621,6 +2968,7 @@ export function mount(root) {
             const castSeen = new Set();
             const castIn = (scn.cast || []).map((k) => byName(k.name)).filter((ch) => ch && !castSeen.has(ch.id) && castSeen.add(ch.id)).slice(0, 3);
             const cast = (castIn.length ? castIn : chars.slice(0, 1)).map((ch) => ({ cid: ch.id, x: 0.5, expr: 'sad', pose: 'phone', dir: 1, enter: 'none' }));
+            stt.lastLight = light; stt.prevCastIds = cast.map((k) => k.cid);
             const messages = (Array.isArray(scn.chat.messages) ? scn.chat.messages : []).filter((m) => m && m.text).slice(0, 5)
               .map((m) => ({ name: String(m.name || 'আমি'), text: String(m.text), mine: !!m.mine || m.name === 'আমি' }));
             const text = lines.map((l) => l.text).join(' ');
@@ -2631,9 +2979,9 @@ export function mount(root) {
             stt.lastBg = bg; const ll = lines[lines.length - 1]; if (ll) stt.prevTail = ll.text;
             return;
           }
-          if (scn.type === 'info' && scn.info) { const il = Array.isArray(scn.info.lines) ? scn.info.lines.join('\n') : String(scn.info.lines || ''); const text = lines.map((l) => l.text).join(' '); out.push(baseScene({ type: 'info', text, emotion: (lines[0] && lines[0].emotion) || '', info: { title: scn.info.title || '', layout: LAYOUTS[scn.info.layout] ? scn.info.layout : 'icons', lines: il } })); return; }
+          if (scn.type === 'info' && scn.info) { const il = Array.isArray(scn.info.lines) ? scn.info.lines.join('\n') : String(scn.info.lines || ''); const text = lines.map((l) => l.text).join(' '); out.push(baseScene({ type: 'info', text, emotion: (lines[0] && lines[0].emotion) || '', info: { title: scn.info.title || '', layout: LAYOUTS[scn.info.layout] ? scn.info.layout : 'icons', lines: il } })); stt.prevCastIds = []; return; }
           const bg = BGS[scn.bg] ? scn.bg : stt.lastBg || 'yard'; const light = LIGHTS[scn.light] ? scn.light : 'day';
-          const castIn = (scn.cast || []).map((k) => ({ ch: byName(k.name), expr: EXPR.includes(k.expr) ? k.expr : 'neutral', pose: POSES.includes(k.pose) ? k.pose : 'idle' })).filter((k) => k.ch);
+          const castIn = (scn.cast || []).map((k) => ({ ch: byName(k.name), expr: EXPR.includes(k.expr) ? k.expr : 'neutral', pose: POSES.includes(k.pose) ? k.pose : 'idle', enter: ['left', 'right', 'exitL', 'exitR'].includes(k.enter) ? k.enter : 'none' })).filter((k) => k.ch); // C4: staged enter preserved
           lines.forEach((l, li) => {
             const spk = byName(l.speaker);
             // Speaker first, then the rest of the cast, capped at 3: the
@@ -2641,20 +2989,27 @@ export function mount(root) {
             // scene (BUG-A9).
             let cast = [];
             const seenCid = new Set();
-            const pushCast = (cid, expr, pose) => { if (!seenCid.has(cid)) { seenCid.add(cid); cast.push({ cid, x: 0.5, expr, pose, dir: 1, enter: 'none' }); } };
-            if (spk) { const own = castIn.find((k) => k.ch.id === spk.id); pushCast(spk.id, own ? own.expr : 'neutral', own ? own.pose : 'talk'); }
+            const pushCast = (cid, expr, pose, enter) => {
+              if (seenCid.has(cid)) return; seenCid.add(cid);
+              // C4: keep the staged entrance; a character who was not
+              // in the previous scene walks in from their side.
+              const staged = enter && enter !== 'none' ? enter
+                : stt.prevCastIds.length && !stt.prevCastIds.includes(cid) && cast.length > 0 ? (cast.length % 2 ? 'right' : 'left') : 'none';
+              cast.push({ cid, x: 0.5, expr, pose, dir: 1, enter: staged });
+            };
+            if (spk) { const own = castIn.find((k) => k.ch.id === spk.id); pushCast(spk.id, own ? own.expr : 'neutral', own ? own.pose : 'talk', own ? own.enter : 'none'); }
             // Only who is present in THIS line: mentioned characters,
             // plus the other speaker of this beat as listener. The
             // full scene cast no longer stands in every frame.
-            castIn.forEach((k) => { if (l.text.includes(k.ch.name)) pushCast(k.ch.id, k.expr, k.pose); });
-            if (spk) { const other = lines.map((x) => byName(x.speaker)).find((ch) => ch && ch.id !== spk.id); if (other && cast.length < 2) { const own = castIn.find((k) => k.ch.id === other.id); pushCast(other.id, own ? own.expr : 'neutral', own ? own.pose : 'idle'); } }
-            if (!cast.length && castIn[0]) pushCast(castIn[0].ch.id, castIn[0].expr, castIn[0].pose);
+            castIn.forEach((k) => { if (mentionsName(l.text, k.ch.name)) pushCast(k.ch.id, k.expr, k.pose, k.enter); });
+            if (spk) { const other = lines.map((x) => byName(x.speaker)).find((ch) => ch && ch.id !== spk.id); if (other && cast.length < 2) { const own = castIn.find((k) => k.ch.id === other.id); pushCast(other.id, own ? own.expr : 'neutral', own ? own.pose : 'idle', own ? own.enter : 'none'); } }
+            if (!cast.length && castIn[0]) pushCast(castIn[0].ch.id, castIn[0].expr, castIn[0].pose, castIn[0].enter);
             if (!cast.length && chars[0]) pushCast(chars[0].id, 'neutral', 'idle');
             cast = cast.slice(0, village ? 2 : 3);
-            const s = baseScene({ text: l.text, speaker: village ? '' : spk ? spk.id : '', emotion: l.emotion || '', bg, light, cast, cam: CAMS[scn.cam] ? scn.cam : 'auto', particles: scn.particles || 'auto', sfx: li === 0 && SFX[scn.sfx] ? scn.sfx : 'none', trans: village ? 'cut' : li === 0 && bg !== stt.lastBg ? 'fade' : 'cut' });
-            relayout(s); out.push(s);
+            const s = baseScene({ text: l.text, speaker: village ? '' : spk ? spk.id : '', emotion: l.emotion || '', bg, light, cast, cam: CAMS[scn.cam] ? scn.cam : 'auto', particles: scn.particles || 'auto', sfx: li === 0 && SFX[scn.sfx] ? scn.sfx : 'none', trans: li === 0 ? transitionForChange({ village, prevBg: stt.lastBg, bg, prevLight: stt.lastLight, light }) : 'cut' }); // C7
+            relayout(s); out.push(s); stt.prevCastIds = cast.map((k) => k.cid);
           });
-          stt.lastBg = bg; const ll = lines[lines.length - 1]; if (ll) stt.prevTail = ll.text;
+          stt.lastBg = bg; stt.lastLight = light; const ll = lines[lines.length - 1]; if (ll) stt.prevTail = ll.text;
         });
   }
   function loadScript(text) { if (busyGuard('building scenes from a script')) return; const lines = String(text).split('\n').map((l) => l.trim()).filter(Boolean); if (!lines.length) return; if (!confirmReplaceArmed(`script:${text}`, 'Building scenes from this script')) return; stopPlayback(); resetNarratorPins(); const list = [baseScene({ type: 'title', text: P.story.title || 'গল্প' })]; lines.forEach((l) => { const s = baseScene({ text: l }); applyInfoTag(s); list.push(s); }); list.push(baseScene({ type: 'outro' })); P.scenes = list; lastDemoKey = null; P.demoKey = null; undoStack.length = 0; pendingDeleteId = null; resetExportRange(); list.forEach((s, i) => { if (s.type === 'story') autoDirect(i, true); }); stageAllScenes({ narratorCast: 'auto' }); clips.clear(); if (voiceMode === 'ai') voiceMode = 'none'; invalidateExport(); retimeAll(); selScene = 1; refreshAll(); st.textContent = `✓ ${list.length} scenes built — adjust each one in step 5.`; }
@@ -2710,7 +3065,7 @@ export function mount(root) {
     const descEl = U.$('.aiDesc', cp); if (descEl) descEl.oninput = (e) => { aiCharDesc = e.target.value; };
     U.$$('[data-pre]', cp).forEach((b) => { b.onclick = () => { const pr = PRESETS[b.dataset.pre]; const c2 = newChar({ ...pr, rig: pr.rig || (P.model === 'explainer' && !pr.ghost ? 'stick' : 'round'), name: uniqueCharName(b.dataset.pre, P.chars.map((x) => x.name)), voice: pickUnusedVoice(pr.female ? VOICES.female : VOICES.male, P.chars.map((x) => x.voice), P.chars.length), voiceStyle: presetVoiceStyle(b.dataset.pre, pr) }); P.chars.push(c2); selChar = c2.id; invalidateExport(); const sc0 = vis()[selScene] && vis()[selScene].type === 'story' ? vis()[selScene] : vis().find((s) => s.type === 'story'); let castNote = 'Add them to a scene cast in step 5 to see them. (ধাপ ৫-এ দৃশ্যে যোগ করুন)'; if (sc0 && !(sc0.cast || []).some((k) => k.cid === c2.id) && (sc0.cast || []).length < 3) { sc0.cast = [...(sc0.cast || []), { cid: c2.id, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }]; relayout(sc0); castNote = 'Added to the current scene cast so you can see them — adjust in step 5. (বর্তমান দৃশ্যে যোগ হয়েছে)'; } renderChars(); renderScenes(); draw(); st.textContent = `✓ ${c2.name} added with voice style “${c2.voiceStyle}”. ${castNote}`; }; });
     U.$$('[data-skin]', cp).forEach((b) => { b.onclick = () => { ch.skin = b.dataset.skin; invalidateExport(); renderChars(); draw(); }; });
-    B('aiChar').onclick = async (e) => { const d = U.$('.aiDesc', cp).value.trim(); if (!d || aiCharRunning) return; aiCharRunning = true; e.target.disabled = true; st.textContent = 'AI is designing the character…'; try { const j = await aiCharacter(d, (n) => { st.textContent = `AI character… (${n})`; }); const c2 = charFromAi(j, P.chars.length); P.chars.push(c2); selChar = c2.id; aiCharDesc = ''; invalidateExport(); renderChars(); renderScenes(); st.textContent = `✓ ${c2.name} created`; } catch (err) { st.textContent = `Problem: ${err.message}`; } e.target.disabled = false; };
+    B('aiChar').onclick = async (e) => { const d = U.$('.aiDesc', cp).value.trim(); if (!d || aiCharRunning) return; aiCharRunning = true; e.target.disabled = true; st.textContent = 'AI is designing the character…'; try { const j = await aiCharacter(d, (n) => { st.textContent = `AI character… (${n})`; }); const c2 = charFromAi(j, P.chars.length); P.chars.push(c2); selChar = c2.id; aiCharDesc = ''; invalidateExport(); renderChars(); renderScenes(); st.textContent = `✓ ${c2.name} created`; } catch (err) { st.textContent = `Problem: ${err.message}`; } finally { aiCharRunning = false; e.target.disabled = false; } };
     const ced = U.$('.ced', cp);
     if (ced) {
       ced.addEventListener('input', (e) => { const f = e.target.dataset.f; if (!f) { if (e.target.classList.contains('tryE')) { previewExpr = e.target.value; paintBig(); } return; } ch[f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; invalidateExport(); if (f === 'rig') ch.rigAuto = false; if (f === 'voice' || f === 'voiceStyle') { retimeAll(); draw(); return; } /* stale clip gated by currentClip, revives if edited back (C-1) */ paintBig(); draw(); });
@@ -2750,7 +3105,7 @@ export function mount(root) {
     const ac = new (window.AudioContext || window.webkitAudioContext)();
     try {
       const buf = await ac.decodeAudioData(ab);
-      if (vis().includes(sc)) clips.set(sc.id, { buf, env: envelope(buf), key: capturedKey });
+      if (vis().includes(sc)) { const env2 = envelope(buf); clips.set(sc.id, { buf, env: env2, audible: audibleClipRange(env2, buf.duration), key: capturedKey }); }
     } finally { ac.close(); }
   }
   const previewCache = new Map(); const previewInFlight = new Map();
@@ -2766,6 +3121,9 @@ export function mount(root) {
   }
   function renderVoice() {
     const hasKey = hasVoiceSource(); const need = vis().filter((s) => (s.type === 'story' || s.type === 'info' || s.type === 'chat') && stripName(s.text).trim()); const done = need.filter((s) => currentClip(s)).length; const stale = need.filter((s) => clips.has(s.id) && !currentClip(s)).length;
+    // Unedited demo lines attach pre-made voice at zero spend, so
+    // Voice-all stays usable for them even with no voice key at all.
+    const premadeTodo = planVoiceAllLines(need.filter((s) => !currentClip(s)), currentDemoVoiceKey(), stripName).premade.length;
     // Honest key picture: own + admin from the browser, vault healthy
     // count from the server (counts only). Refreshed at most every 30s;
     // until it lands the banner says "যাচাই হচ্ছে", never a made-up number.
@@ -2805,69 +3163,108 @@ export function mount(root) {
       <div class="small muted">Character voices are picked per character in step 3. Delivery follows each line's emotion (আবেগ).</div>
       ${restoredAutosave && !lastDemoKey && need.length && done < need.length ? `<div class="small" style="padding:8px;border-radius:8px;background:#fff7e0;color:#5a4300">↻ After a refresh, generated voice cannot be restored — audio clips are too large for browser storage (localStorage), so only scenes/settings autosave. Nothing is lost from the story: press “Voice all lines” below to re-voice in one click. Demo projects re-attach their pre-made voice automatically. (রিফ্রেশের পর ভয়েস আবার বানাতে হবে)</div>` : ''}
       <div class="small" style="padding:8px;border-radius:8px;background:var(--sf-soft,#f1f5f9)">⏱ Estimated length before voicing: <b>~${fmt(est.seconds)}</b> (${est.lines} lines, ${est.chars} characters) — once the real voice exists, the timeline fits that length.</div>
-      <div class="row"><button data-a="genVoice" ${hasKey && voiceState !== 'running' ? '' : 'disabled'}>🎙 Voice all lines (সব লাইনের ভয়েস) (${done}/${need.length})</button><button class="sec" data-a="stopVoice" ${voiceStopVisible(voiceState) ? '' : 'hidden disabled'}>Stop (থামান)</button></div>
+      <div class="row"><button data-a="genVoice" ${(hasKey || premadeTodo) && voiceState !== 'running' ? '' : 'disabled'}>🎙 Voice all lines (সব লাইনের ভয়েস) (${done}/${need.length})</button><button class="sec" data-a="stopVoice" ${voiceStopVisible(voiceState) ? '' : 'hidden disabled'}>Stop (থামান)</button></div>
+      ${premadeTodo ? `<div class="small muted">🎙 ${premadeTodo} unedited demo line(s) will attach pre-made voice — no voice key or limit needed. Only edited or new lines are generated. (ডেমো লাইনে লিমিট খরচ হবে না)</div>` : ''}
       <div class="progress"><div class="vbar"></div></div><div class="small muted vlog">${stale ? `↻ ${stale} line(s) changed after voicing — old voice is NOT used in preview/export; voice again to update. (লাইন বদলেছে, আবার ভয়েস করুন।)` : "Once voiced, each scene's timing fits the voice length automatically."}</div></div>
     <div class="card col"><h3>🎤 Add your own voice (নিজের ভয়েস)</h3><input type="file" accept="audio/*" class="vIn"><div class="small muted">A recorded voice for the whole story (MP3/WAV). Add an SRT and scenes land at the right times.</div>
       <input type="file" accept=".srt,.vtt,.txt" class="sIn"><textarea class="srtTxt" rows="3" placeholder="Paste SRT… (SRT পেস্ট করুন)"></textarea><label class="chk"><input type="checkbox" class="autoD" checked> Auto-direct (character/background/light from the text · অটো-ডিরেক্ট)</label><button class="sec" data-a="loadSrt">Build scenes from SRT (দৃশ্য বানান)</button></div>
     <div class="card col"><h3>🎵 Background music (মিউজিক)</h3><input type="file" accept="audio/*" class="mIn"><label>Volume (ভলিউম) <input type="range" class="mVol" min="0" max="0.6" step="0.01" value="${clampMusicVol(P.settings.musicVol)}"></label><div class="row" style="flex-wrap:wrap"><button class="sec small" data-a="clrMusic">Remove music only (শুধু মিউজিক)</button><button class="sec small" data-a="clrUpload">Remove uploaded voice only (শুধু আপলোড ভয়েস)</button><button class="sec small" data-a="clrAudio">Remove all audio (অডিও সরান)</button></div></div>`;
     const Q = (s) => U.$(s, vp);
-    Q('.nv').onchange = (e) => { P.settings.narratorVoice = e.target.value; retimeAll(); draw(); }; Q('.ns').oninput = (e) => { P.settings.narratorStyle = e.target.value; retimeAll(); draw(); };
+    Q('.nv').onchange = (e) => { P.settings.narratorVoice = e.target.value; invalidateExport(); retimeAll(); draw(); }; Q('.ns').oninput = (e) => { P.settings.narratorStyle = e.target.value; invalidateExport(); retimeAll(); draw(); }; // B-06
     B('hearN').onclick = () => previewVoice(P.settings.narratorVoice, P.settings.narratorStyle, 'সেই দিনের কথা আমি আজও ভুলতে পারি নাই।', { pinned: P.model === 'village' });
     B('genVoice').onclick = () => voiceAllLines();
     wireVoiceTail(Q);
   }
   async function voiceAllLines() {
-    const need = vis().filter((sc) => (sc.type === 'story' || sc.type === 'info' || sc.type === 'chat') && stripName(sc.text).trim());
+    const needOf = () => vis().filter((sc) => (sc.type === 'story' || sc.type === 'info' || sc.type === 'chat') && stripName(sc.text).trim());
     const Q = (sel) => U.$(sel, vp);
-    {
-      if (voiceState === 'running') return { done: need.filter((s) => currentClip(s)).length, total: need.length, failed: 0, running: true }; // re-render must not double-start
-      if (!hasVoiceSource()) { st.textContent = '✗ No voice key — add a Gemini or Azure Speech key on the API Settings (/api) page (vault voice also works on Pro/included plans). The story itself is safe.'; return { done: 0, total: need.length, failed: need.length, noKey: true }; }
-      if (regenCtl) { st.textContent = '⚠ A single line is voicing — wait for it or stop it first. (একটা লাইন চলছে)'; return { done: need.filter((s) => currentClip(s)).length, total: need.length, failed: 0, running: true }; }
-      const todo = need.filter((s) => !currentClip(s));
-      if (!todo.length) { voiceState = 'complete'; retimeAll(); if (voiceMode === 'none' && need.length) voiceMode = 'ai'; renderVoice(); draw(); st.textContent = voiceMode === 'upload' ? '✓ All AI lines are already voiced — your uploaded voice is still the active track.' : '✓ All lines are already voiced.'; return { done: need.length, total: need.length, failed: 0 }; }
-      voiceAbort = { stop: false }; const me = voiceAbort; const ctl = new AbortController(); me.ctl = ctl;
-      voiceState = 'running';
-      const stopBtn = B('stopVoice'); if (stopBtn) { stopBtn.hidden = !voiceStopVisible(voiceState); stopBtn.disabled = false; stopBtn.textContent = 'থামান'; }
-      const genBtn = B('genVoice'); if (genBtn) genBtn.disabled = true;
-      const bar = Q('.vbar'); const log = Q('.vlog'); const already = need.length - todo.length;
-      const note = (msg) => { if (log) log.textContent = msg; };
-      let result = null; let batchError = null;
-      try {
-        // A failed line never stops the batch: key switching + pacing
-        // happen inside tts(); here we only count honestly.
-        result = await runVoiceBatch(todo, (sc) => makeClip(sc, ctl.signal, note), {
-          concurrency: 2,
-          shouldStop: () => me.stop,
-          onProgress: ({ done, failed, pending }) => {
-            const processed = already + done + failed;
-            if (bar) bar.style.width = `${Math.round((processed / Math.max(1, need.length)) * 100)}%`;
-            note(`Voice done ${already + done}/${need.length} · failed ${failed} · left ${pending}`);
-          },
-        });
-      } catch (err) { batchError = err; }
-      // Terminal state first, then re-render: the থামান button is
-      // hidden on complete/error/cancelled alike (voiceStopVisible).
-      // Recompute against the CURRENT project (audit-2 #19): lines
-      // added during the batch count as remaining, deleted lines and
-      // their orphan clips are pruned, counts never go stale.
-      const liveIds = new Set(vis().map((x) => x.id));
-      [...clips.keys()].forEach((id) => { if (!liveIds.has(id)) clips.delete(id); });
-      const needNow = vis().filter((sc) => (sc.type === 'story' || sc.type === 'info' || sc.type === 'chat') && stripName(sc.text).trim());
-      const addedDuring = needNow.filter((sc) => !need.includes(sc)).length;
-      const doneTotal = needNow.filter((s) => currentClip(s)).length;
-      voiceState = me.stop ? 'cancelled' : (batchError || (result && (result.noKey || result.failed)) || doneTotal < needNow.length ? 'error' : 'complete');
-      voiceMode = clips.size ? 'ai' : voiceMode; retimeAll(); vaultKeyInfoAt = 0; refreshAll(); renderVoice();
-      const failDetail = result && result.failures && result.failures.length
-        ? ` Failed: ${result.failures.slice(0, 3).map((f) => `${vis().indexOf(f.item) >= 0 ? `scene ${vis().indexOf(f.item) + 1}` : 'a deleted scene'} (${String((f.error && f.error.message) || f.error || 'unknown').slice(0, 90)})`).join('; ')}${result.failures.length > 3 ? `; +${result.failures.length - 3} more` : ''}.`
-        : '';
-      if (batchError) st.textContent = `Problem: ${batchError.message}${failDetail}`;
-      else if (result && result.noKey) st.textContent = '✗ No voice key — add a Gemini or Azure Speech key on the API Settings (/api) page (vault voice also works on Pro/included plans).';
-      else if (doneTotal >= needNow.length) st.textContent = `✓ All voices done (${doneTotal}/${needNow.length}) — timeline fitted to the voice (${fmt(total())}).`;
-      else if (me.stop) st.textContent = `⏸ Stopped — voice ${doneTotal}/${needNow.length} done. Press the button again and only the rest will run.`;
-      else st.textContent = `⚠ Voice ${doneTotal}/${needNow.length} done, ${result ? result.failed : 0} failed${addedDuring ? `, ${addedDuring} line(s) added during voicing still need voice` : ''} — the rest did not stop; everything was tried.${failDetail} Press again and only failed/remaining lines retry (they succeed when quota returns or a new key is added).`;
-      voiceAbort = null; saveAutosave(true);
-      return { done: doneTotal, total: needNow.length, failed: Math.max(0, needNow.length - doneTotal), failures: result ? result.failures : [] };
+    const need = needOf();
+    if (voiceState === 'running') return { done: need.filter((s) => currentClip(s)).length, total: need.length, failed: 0, running: true }; // re-render must not double-start
+    if (regenCtl) { st.textContent = '⚠ A single line is voicing — wait for it or stop it first. (একটা লাইন চলছে)'; return { done: need.filter((s) => currentClip(s)).length, total: need.length, failed: 0, running: true }; }
+    const todo = need.filter((s) => !currentClip(s));
+    if (!todo.length) { voiceState = 'complete'; retimeAll(); if (voiceMode === 'none' && need.length) voiceMode = 'ai'; renderVoice(); draw(); st.textContent = voiceMode === 'upload' ? '✓ All AI lines are already voiced — your uploaded voice is still the active track.' : '✓ All lines are already voiced.'; return { done: need.length, total: need.length, failed: 0, premadeAttached: 0, generated: 0, premadeBlocked: 0 }; }
+    voiceAbort = { stop: false }; const me = voiceAbort; const ctl = new AbortController(); me.ctl = ctl;
+    voiceState = 'running';
+    const stopBtn = B('stopVoice'); if (stopBtn) { stopBtn.hidden = !voiceStopVisible(voiceState); stopBtn.disabled = false; stopBtn.textContent = 'Stop (থামান)'; }
+    const genBtn = B('genVoice'); if (genBtn) genBtn.disabled = true;
+    // Re-query on every note: the pre-made attach below re-renders the
+    // panel, so captured bar/log nodes would go stale.
+    const note = (msg) => { const log = Q('.vlog'); if (log) log.textContent = msg; };
+    // Phase 1 — pre-made demo voice, zero spend: unedited demo lines
+    // (speaker+text hash match) attach their built-in clip here, the
+    // same path as the demo banner. They NEVER fall through to paid
+    // TTS in this bulk run, even if the attach fails — a failed line
+    // stays unvoiced until a retry attaches it or the user voices that
+    // one line explicitly in step 5. No voice key is needed for this
+    // phase, so it runs before the key check below.
+    let premadeAttached = 0;
+    const demoKey = currentDemoVoiceKey();
+    const plan = planVoiceAllLines(todo, demoKey, stripName);
+    if (plan.premade.length && demoKey) {
+      note(`Attaching ${plan.premade.length} pre-made demo line(s) — no voice limit used… (ডেমো ভয়েস লাগানো হচ্ছে)`);
+      try { await attachInjectedDemoVoice(demoKey, { shouldStop: () => me.stop }); } catch { /* attach reports honestly; unattached lines are counted blocked below, never generated */ }
+      // Count only lines this press newly voiced (attach also
+      // re-attaches lines that were already voiced).
+      premadeAttached = plan.premade.filter((sc) => vis().includes(sc) && currentClip(sc)).length;
     }
+    // Recompute against the CURRENT project: lines edited/added/deleted
+    // during the attach re-plan here, so an edited demo line joins the
+    // generate list and a still-unedited one never does.
+    const needBeforeBatch = needOf();
+    const todoNow = needBeforeBatch.filter((s) => !currentClip(s));
+    const planNow = planVoiceAllLines(todoNow, currentDemoVoiceKey(), stripName);
+    const generate = planNow.generate;
+    const premadeBlocked = todoNow.length - generate.length;
+    const premadeDuplicates = Math.min(premadeBlocked, planNow.premadeDuplicates.length);
+    const already = needBeforeBatch.length - todoNow.length;
+    // Phase 2 — generate only edited / new / non-demo lines.
+    let result = null; let batchError = null; let noKey = false;
+    if (generate.length && !me.stop) {
+      if (!hasVoiceSource()) noKey = true;
+      else {
+        try {
+          // A failed line never stops the batch: key switching + pacing
+          // happen inside tts(); here we only count honestly.
+          result = await runVoiceBatch(generate, (sc) => makeClip(sc, ctl.signal, note), {
+            concurrency: 2,
+            shouldStop: () => me.stop,
+            onProgress: ({ done, failed, pending }) => {
+              const bar = Q('.vbar');
+              const processed = already + done + failed;
+              if (bar) bar.style.width = `${Math.round((processed / Math.max(1, needBeforeBatch.length)) * 100)}%`;
+              note(`Voice done ${already + done}/${needBeforeBatch.length} · failed ${failed} · left ${pending}${premadeAttached ? ` · ${premadeAttached} pre-made attached (no limit used)` : ''}${premadeBlocked ? ` · ${premadeBlocked} unedited demo line(s) held for pre-made retry` : ''}`);
+            },
+          });
+        } catch (err) { batchError = err; }
+      }
+    }
+    // Terminal state first, then re-render: the Stop button is
+    // hidden on complete/error/cancelled alike (voiceStopVisible).
+    // Recompute against the CURRENT project (audit-2 #19): lines
+    // added during the batch count as remaining, deleted lines and
+    // their orphan clips are pruned, counts never go stale.
+    const liveIds = new Set(vis().map((x) => x.id));
+    [...clips.keys()].forEach((id) => { if (!liveIds.has(id)) clips.delete(id); });
+    const needNow = needOf();
+    const addedDuring = needNow.filter((sc) => !need.includes(sc)).length;
+    const doneTotal = needNow.filter((s) => currentClip(s)).length;
+    const generated = result ? result.done : 0;
+    voiceState = me.stop ? 'cancelled' : (batchError || noKey || premadeBlocked || (result && (result.noKey || result.failed)) || doneTotal < needNow.length ? 'error' : 'complete');
+    voiceMode = clips.size ? 'ai' : voiceMode; retimeAll(); vaultKeyInfoAt = 0; refreshAll(); renderVoice();
+    const split = voiceAllSplitText(premadeAttached, generated, premadeBlocked, premadeDuplicates);
+    const splitSeg = split ? ` ${split}.` : '';
+    const failDetail = result && result.failures && result.failures.length
+      ? ` Failed: ${result.failures.slice(0, 3).map((f) => `${vis().indexOf(f.item) >= 0 ? `scene ${vis().indexOf(f.item) + 1}` : 'a deleted scene'} (${graphemeSlice(String((f.error && f.error.message) || f.error || 'unknown'), 90)})`).join('; ')}${result.failures.length > 3 ? `; +${result.failures.length - 3} more` : ''}.`
+      : '';
+    if (batchError) st.textContent = `Problem: ${batchError.message}${splitSeg}${failDetail}`;
+    else if (noKey || (result && result.noKey)) st.textContent = premadeAttached || premadeBlocked
+      ? `⚠ Voice ${doneTotal}/${needNow.length} done.${splitSeg} ${Math.max(0, needNow.length - doneTotal - premadeBlocked)} edited/new line(s) still need a voice key — add a Gemini or Azure Speech key on the API Settings (/api) page (vault voice also works on Pro/included plans). The story itself is safe. (ভয়েস কী লাগবে)`
+      : '✗ No voice key — add a Gemini or Azure Speech key on the API Settings (/api) page (vault voice also works on Pro/included plans). The story itself is safe.';
+    else if (doneTotal >= needNow.length) st.textContent = `✓ All voices done (${doneTotal}/${needNow.length}).${splitSeg} Timeline fitted to the voice (${fmt(total())}).`;
+    else if (me.stop) st.textContent = `⏸ Stopped — voice ${doneTotal}/${needNow.length} done.${splitSeg} Press the button again and only the rest will run.`;
+    else st.textContent = `⚠ Voice ${doneTotal}/${needNow.length} done, ${result ? result.failed : 0} failed${addedDuring ? `, ${addedDuring} line(s) added during voicing still need voice` : ''}.${splitSeg}${premadeBlocked > premadeDuplicates ? ' Press again to retry the pre-made clips, or voice one such line explicitly in step 5.' : premadeDuplicates ? ' Copied demo lines cannot attach by retrying — voice that one line in step 5, edit it, or delete the copy.' : ''} The rest did not stop; everything else was tried.${failDetail} Press again and only failed/remaining lines retry (they succeed when quota returns or a new key is added).`;
+    voiceAbort = null; saveAutosave(true);
+    return { done: doneTotal, total: needNow.length, failed: Math.max(0, needNow.length - doneTotal), failures: result ? result.failures : [], premadeAttached, generated, premadeBlocked, premadeDuplicates, ...(noKey || (result && result.noKey) ? { noKey: true } : {}) };
   }
   function wireVoiceTail(Q) {
     B('stopVoice').onclick = () => {
@@ -2875,9 +3272,9 @@ export function mount(root) {
       voiceAbort.stop = true; if (voiceAbort.ctl) voiceAbort.ctl.abort();
       const stopBtn = B('stopVoice'); if (stopBtn) { stopBtn.disabled = true; stopBtn.textContent = 'Stopping… (থামানো হচ্ছে)'; }
     };
-    Q('.vIn').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; st.textContent = 'Reading voice…'; try { voice = await U.decodeAudio(f); env = envelope(voice); voiceMode = 'upload'; invalidateExport(); st.textContent = `✓ ${f.name} — ${fmt(voice.duration)}. Now add the SRT.`; draw(); } catch (err) { st.textContent = `Could not read the voice: ${err.message}`; } };
+    Q('.vIn').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; st.textContent = 'Reading voice…'; pendingDecodes += 1; try { voice = await U.decodeAudio(f); env = envelope(voice); voiceMode = 'upload'; invalidateExport(); st.textContent = `✓ ${f.name} — ${fmt(voice.duration)}. Now add the SRT.`; draw(); } catch (err) { st.textContent = `Could not read the voice: ${err.message}`; } finally { pendingDecodes = Math.max(0, pendingDecodes - 1); } };
     Q('.sIn').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { Q('.srtTxt').value = await f.text(); st.textContent = `✓ ${f.name} loaded — building scenes…`; B('loadSrt').click(); } catch (err) { st.textContent = `Problem: could not read the SRT file — ${err.message}`; } };
-    Q('.mIn').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { music = await U.decodeAudio(f); invalidateExport(); st.textContent = `Music: ${f.name}`; if (playing) startAudio(); } catch (err) { st.textContent = `Problem: could not read the music — ${err.message}`; } };
+    Q('.mIn').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; pendingDecodes += 1; try { music = await U.decodeAudio(f); invalidateExport(); st.textContent = `Music: ${f.name}`; if (playing) startAudio(); } catch (err) { st.textContent = `Problem: could not read the music — ${err.message}`; } finally { pendingDecodes = Math.max(0, pendingDecodes - 1); } };
     Q('.mVol').oninput = (e) => { P.settings.musicVol = clampMusicVol(e.target.value); invalidateExport(); rescheduleLiveMusic(); };
     B('clrMusic').onclick = () => { music = null; invalidateExport(); if (playing) startAudio(); st.textContent = 'Music removed. (মিউজিক সরানো হয়েছে)'; };
     B('clrUpload').onclick = () => { voice = null; env = null; if (voiceMode === 'upload') voiceMode = clips.size ? 'ai' : 'none'; invalidateExport(); draw(); st.textContent = 'Uploaded voice removed. (আপলোড ভয়েস সরানো হয়েছে)'; };
@@ -2950,7 +3347,7 @@ export function mount(root) {
       ${pendingDeleteId && sc && pendingDeleteId === sc.id ? `<div role="alertdialog" aria-label="Confirm scene delete" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px;border:1px solid #d97706;border-radius:10px;background:#fff7e6;color:#7c2d12"><span style="flex:1;min-width:180px">Delete scene ${selScene + 1} of ${n}? You can undo after. (দৃশ্যটা মুছবেন?)</span><button class="small" data-a="delYes" style="background:#dc2626;color:#fff">Yes, delete (হ্যাঁ, মুছুন)</button><button class="sec small" data-a="delNo">Cancel (বাতিল)</button></div>` : ''}
       <div class="small muted">⏱ Timeline ${fmt(total())} · spoken estimate ~${fmt(est.seconds)} (${est.lines} lines) · click a row to open that scene. (টাইমলাইন)</div>
       <input class="sceneSearch" placeholder="Search scenes… (দৃশ্য খুঁজুন)" value="${U.esc(sceneSearch)}">
-      <div class="sceneSummary" style="max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:3px">${summary.filter((r) => !sceneSearch || `${r.label} ${r.text}`.toLowerCase().includes(sceneSearch.toLowerCase())).map((r) => `<button class="${r.index === selScene ? '' : 'sec'} small" data-sum="${r.index}" title="${U.esc(r.text.slice(0, 160))}" style="text-align:left;white-space:normal;line-height:1.4;padding:5px 8px;flex:none">${U.esc(r.label)}${r.text ? `<br><span style="opacity:.85">${U.esc(r.text.slice(0, 90))}</span>` : ''}</button>`).join('') || '<div class="small muted">No scenes. (কোনো দৃশ্য নেই।)</div>'}</div></div>
+      <div class="sceneSummary" style="max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:3px">${summary.filter((r) => !sceneSearch || `${r.label} ${r.text}`.toLowerCase().includes(sceneSearch.toLowerCase())).map((r) => `<button class="${r.index === selScene ? '' : 'sec'} small" data-sum="${r.index}" title="${U.esc(graphemeSlice(r.text, 160))}" style="text-align:left;white-space:normal;line-height:1.4;padding:5px 8px;flex:none">${U.esc(r.label)}${r.text ? `<br><span style="opacity:.85">${U.esc(graphemeSlice(r.text, 90))}</span>` : ''}</button>`).join('') || '<div class="small muted">No scenes. (কোনো দৃশ্য নেই।)</div>'}</div></div>
     ${sc ? `<div class="card col sed">
       <div class="row"><label style="flex:1">Type (ধরন)<select data-s="type">${opt(Object.keys(TYPES), sc.type, TYPES)}</select></label><label>Time ${sc.durManual ? '(manual · নিজে ঠিক করা)' : '(auto · অটো)'} (সময়)<input type="number" step="0.1" min="0.5" data-s="dur" value="${(sc.end - sc.start).toFixed(1)}" style="width:70px" title="seconds — editing locks this duration (সেকেন্ড)"></label>${sc.durManual ? '<button class="sec small" data-a="durAuto" style="align-self:flex-end">Auto time (অটো সময়)</button>' : ''}</div>
       <label>${sc.type === 'title' ? 'Title (টাইটেল)' : sc.type === 'outro' ? 'Text (optional · লেখা)' : 'Dialogue / narration (ডায়লগ)'}<textarea data-s="text" rows="3">${U.esc(sc.text)}</textarea></label>
@@ -2996,8 +3393,12 @@ export function mount(root) {
     U.$('[data-a="auto1"]', sp).onclick = () => { if (!sc || sc.type !== 'story') return; pushUndo('auto-arrange'); invalidateExport(); autoDirect(selScene); renderChars(); renderScenes(); draw(); saveAutosave(true); st.textContent = '🪄 Auto-arranged — Undo is in the scene panel. (অটো সাজানো হলো।)'; };
     U.$('[data-a="autoAll"]', sp).onclick = () => { pushUndo('auto-direct scenes'); const r = stageAllScenes({ narratorCast: 'auto' }); invalidateExport(); renderChars(); renderScenes(); draw(); saveAutosave(true); st.textContent = `🎬 Auto-directed ${r.scenes} scenes — ${r.backgrounds} different backgrounds, cast changes scene by scene. Dialogue unchanged; Undo is in the scene panel. (সব দৃশ্য সাজানো হলো, Undo আছে।)`; };
     if (!sc) return;
-    const rg = U.$('[data-a="regen"]', sp); if (rg) rg.onclick = async () => { if (regenCtl) { regenCtl.abort(); return; } if (voiceState === 'running') { st.textContent = '⚠ Voice-all is running — stop it first, then voice this line. (সব লাইনের ভয়েস চলছে)'; return; } if (!stripName(sc.text).trim()) { st.textContent = '⚠ This line is empty — write the dialogue first. (লাইন খালি)'; return; } if (!hasVoiceSource()) { st.textContent = '✗ No voice key — add a Gemini or Azure Speech key on the API Settings (/api) page (vault voice also works on Pro/included plans).'; return; } regenCtl = new AbortController(); const ctl = regenCtl; const rgLabel = rg.textContent; rg.textContent = '⏹ Stop this line (থামান)'; st.textContent = 'Generating voice… (ভয়েস হচ্ছে)'; try { await makeClip(sc, ctl.signal); const wasUpload = voiceMode === 'upload'; voiceMode = 'ai'; invalidateExport(); retimeAll(); refreshAll(); st.textContent = wasUpload ? '✓ This line is voiced — AI voice is now the active track (uploaded voice no longer plays).' : '✓ This line is voiced'; } catch (err) { st.textContent = ctl.signal.aborted ? '⏸ This line was stopped — press again to retry.' : err.message === 'NO_KEY' ? 'A Gemini/Azure voice key is needed (API Settings; vault voice also works on Pro/included plans).' : `Problem: ${err.message}`; } finally { if (regenCtl === ctl) regenCtl = null; if (rg.isConnected) rg.textContent = rgLabel; } };
-    U.$$('[data-imp]', sp).forEach((b) => { b.onclick = async () => { if (!stripName(sc.text).trim()) { st.textContent = '⚠ This line is empty — write the dialogue first. (লাইন খালি)'; return; } if (busyGuard('improving a line')) return; b.disabled = true; improveRunning += 1; st.textContent = 'AI is improving the line…'; try { sc.text = await aiImproveLine(stripName(sc.text), b.dataset.imp, P.story.lang); clips.delete(sc.id); invalidateExport(); retimeAll(); renderScenes(); draw(); st.textContent = '✓ Line changed (voice it again)'; } catch (err) { st.textContent = `Problem: ${err.message}`; } improveRunning -= 1; b.disabled = false; }; });
+    // Explicit single-line press: generating THIS line is the user's
+    // own choice, so it stays allowed even for an unedited demo line
+    // (e.g. after changing its voice/emotion). Only the bulk Voice-all
+    // run must never spend on unedited demo lines (planVoiceAllLines).
+    const rg = U.$('[data-a="regen"]', sp); if (rg) rg.onclick = async () => { if (regenCtl) { regenCtl.abort(); return; } if (voiceState === 'running') { st.textContent = '⚠ Voice-all is running — stop it first, then voice this line. (সব লাইনের ভয়েস চলছে)'; return; } if (!stripName(sc.text).trim()) { st.textContent = '⚠ This line is empty — write the dialogue first. (লাইন খালি)'; return; } if (!hasVoiceSource()) { st.textContent = '✗ No voice key — add a Gemini or Azure Speech key on the API Settings (/api) page (vault voice also works on Pro/included plans).'; return; } regenCtl = new AbortController(); const ctl = regenCtl; const rgLabel = rg.textContent; rg.textContent = '⏹ Stop this line (থামান)'; st.textContent = 'Generating voice… (ভয়েস হচ্ছে)'; try { await makeClip(sc, ctl.signal); if (!vis().includes(sc)) return; const wasUpload = voiceMode === 'upload'; voiceMode = 'ai'; invalidateExport(); retimeAll(); refreshAll(); st.textContent = wasUpload ? '✓ This line is voiced — AI voice is now the active track (uploaded voice no longer plays).' : '✓ This line is voiced'; } catch (err) { st.textContent = ctl.signal.aborted ? '⏸ This line was stopped — press again to retry.' : err.message === 'NO_KEY' ? 'A Gemini/Azure voice key is needed (API Settings; vault voice also works on Pro/included plans).' : `Problem: ${err.message}`; } finally { if (regenCtl === ctl) regenCtl = null; if (rg.isConnected) rg.textContent = rgLabel; } };
+    U.$$('[data-imp]', sp).forEach((b) => { b.onclick = async () => { if (!stripName(sc.text).trim()) { st.textContent = '⚠ This line is empty — write the dialogue first. (লাইন খালি)'; return; } if (busyGuard('improving a line')) return; b.disabled = true; improveRunning += 1; st.textContent = 'AI is improving the line…'; try { const improved = await aiImproveLine(stripName(sc.text), b.dataset.imp, P.story.lang); if (!vis().includes(sc)) return; sc.text = improved; clips.delete(sc.id); invalidateExport(); retimeAll(); renderScenes(); draw(); st.textContent = '✓ Line changed (voice it again)'; } catch (err) { st.textContent = `Problem: ${err.message}`; } finally { improveRunning = Math.max(0, improveRunning - 1); b.disabled = false; } }; });
     const sed = U.$('.sed', sp);
     const durAutoBtn = U.$('[data-a="durAuto"]', sp); if (durAutoBtn) durAutoBtn.onclick = () => { sc.durManual = false; invalidateExport(); retimeAll(); renderScenes(); draw(); };
     const sfxPrevBtn = U.$('[data-a="sfxPrev"]', sp); if (sfxPrevBtn) sfxPrevBtn.onclick = () => { if (!sc.sfx || sc.sfx === 'none') { st.textContent = 'Pick a sound first. (আগে সাউন্ড বাছুন।)'; return; } const ac = new AudioContext(); ac.resume(); const { sfxGain } = makeMix(ac); const dur = Math.max(0.1, sc.end - sc.start); playSfx(ac, sfxGain, sc.sfx, ac.currentTime + 0.03, dur, sc.sfxVol); setTimeout(() => ac.close(), Math.min(4500, dur * 1000 + 300)); };
@@ -3018,7 +3419,7 @@ export function mount(root) {
   function stageAllScenes(opts = {}) {
     const list = vis(); const cap = P.model === 'village' ? 2 : 3;
     const cams = ['auto', 'calm', 'speaker', 'zoomIn', 'panLR', 'static', 'zoomOut', 'panRL'];
-    let beat = 0; let prevBg = ''; let run = 0; let prevSpeaker = ''; const bgs = new Set();
+    let beat = 0; let prevBg = ''; let prevLight = ''; let run = 0; let prevSpeaker = ''; let prevPresent = []; const bgs = new Set();
     list.forEach((sc) => {
       if (!sc || sc.type !== 'story') return;
       const txt = String(sc.text || '');
@@ -3026,8 +3427,8 @@ export function mount(root) {
       let bg = explicit || (BGS[sc.bg] ? sc.bg : prevBg || 'yard');
       if (!explicit && bg === prevBg && run >= 2) bg = rotatedBg(P.genre, P.model, prevBg, beat);
       if (!explicit && !sc.speaker && bg === prevBg && run >= 1 && beat > 0) bg = rotatedBg(P.genre, P.model, prevBg, beat);
-      run = bg === prevBg ? run + 1 : 1; prevBg = bg; sc.bg = bg; bgs.add(bg);
-      const mentioned = P.chars.filter((c) => c.id !== sc.speaker && txt.includes(c.name)).map((c) => c.id);
+      const prevBgBefore = prevBg; run = bg === prevBg ? run + 1 : 1; prevBg = bg; sc.bg = bg; bgs.add(bg);
+      const mentioned = P.chars.filter((c) => c.id !== sc.speaker && mentionsName(txt, c.name)).map((c) => c.id);
       let present = sc.speaker ? [sc.speaker, ...mentioned] : [...mentioned];
       if (sc.speaker && prevSpeaker && prevSpeaker !== sc.speaker && present.length < 2) present.push(prevSpeaker);
       if (!present.length && opts.narratorCast !== 'none' && P.chars.length) {
@@ -3038,12 +3439,12 @@ export function mount(root) {
       const before = new Map((sc.cast || []).map((k) => [k.cid, k]));
       sc.cast = present.map((cid, ci) => {
         const o = before.get(cid) || {};
-        return { cid, x: 0.5, expr: o.expr || 'neutral', pose: cid === sc.speaker ? (o.pose && o.pose !== 'idle' ? o.pose : ['talk', 'point', 'idle'][beat % 3]) : (o.pose || ['idle', 'think', 'arms', 'shrug'][(beat + ci) % 4]), dir: 1, enter: o.enter || (ci > 0 && beat > 0 ? (ci % 2 ? 'right' : 'left') : 'none'), size: o.size, y: o.y };
+        return { cid, x: 0.5, expr: o.expr || 'neutral', pose: cid === sc.speaker ? (o.pose && o.pose !== 'idle' ? o.pose : ['talk', 'point', 'idle'][beat % 3]) : (o.pose || ['idle', 'think', 'arms', 'shrug'][(beat + ci) % 4]), dir: 1, enter: (o.enter && o.enter !== 'none' ? o.enter : ci > 0 && beat > 0 && prevPresent.length && !prevPresent.includes(cid) ? (ci % 2 ? 'right' : 'left') : 'none'), size: o.size, y: o.y };
       });
       relayout(sc);
       sc.cam = sc.speaker && beat % 3 === 1 ? 'speaker' : cams[beat % cams.length];
       if (/বৃষ্টি|rain/i.test(txt)) sc.particles = 'rain'; else if (/কুয়াশা|fog/i.test(txt)) sc.particles = 'fog';
-      if (P.model !== 'village') sc.trans = beat > 0 && run === 1 ? 'fade' : 'cut';
+      sc.trans = transitionForChange({ village: P.model === 'village', prevBg: beat > 0 ? prevBgBefore : '', bg, prevLight, light: sc.light }); prevLight = sc.light; prevPresent = present.slice();
       if (sc.speaker) prevSpeaker = sc.speaker;
       beat += 1;
     });
@@ -3075,13 +3476,13 @@ export function mount(root) {
     const lightHit = found(KEY_LIGHT); if (lightHit) sc.light = lightHit; else if (fresh) sc.light = prev && prev.bg === sc.bg ? prev.light : P.model === 'horror' ? 'night' : 'day';
     const sfxHit = found(KEY_SFX); if (sfxHit) sc.sfx = sfxHit; else if (fresh) sc.sfx = 'none';
     let cast = !fresh && sc.cast && sc.cast.length ? sc.cast.map((k) => ({ ...k })) : prev && prev.bg === sc.bg ? prev.cast.map((k) => ({ ...k, expr: 'neutral', pose: 'idle', enter: 'none' })) : [];
-    if (spk && !cast.some((k) => k.cid === spk)) cast.push({ cid: spk, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' });
+    if (spk && !cast.some((k) => k.cid === spk)) cast.push({ cid: spk, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: prev && prev.cast.length && cast.length ? 'right' : 'none' });
     if (!cast.length && P.chars[0]) cast = [{ cid: P.chars[0].id, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }];
     const castCap = P.model === 'village' ? 2 : 3; if (cast.length > castCap) cast = cast.filter((k) => k.cid === spk).concat(cast.filter((k) => k.cid !== spk)).slice(0, castCap);
     sc.cast = cast; if (!sc.cast.length || spk) relayout(sc); const ex = found(KEY_EXPR);
     cast.forEach((k) => { if (k.cid === spk || cast.length === 1) { if (ex) k.expr = ex; if (/!/.test(txt) && !ex) k.expr = 'surprised'; if (/সালাম/.test(txt)) k.pose = 'wave'; if (/দেখ|ওই যে|ঐ যে/.test(txt)) k.pose = 'point'; if (/ফোন/.test(txt)) k.pose = 'phone'; if (/আল্লাহ|দোয়া|মাফ/.test(txt)) k.pose = 'pray'; if (ex === 'cry') k.pose = 'cry'; } else if (ex === 'cry' || ex === 'sad') k.expr = 'sad'; });
     if (sc.light === 'horror' && /হঠাৎ|চিৎকার/.test(txt)) sc.cam = 'shake'; else if (fresh) sc.cam = 'auto';
-    if (P.model === 'village') sc.trans = 'cut'; else if (fresh) sc.trans = prev && prev.bg !== sc.bg ? 'fade' : 'cut'; else if (bgHit && prev && prev.bg !== sc.bg && sc.trans === 'cut') sc.trans = 'fade';
+    if (P.model === 'village') sc.trans = 'cut'; else if (fresh) sc.trans = transitionForChange({ prevBg: prev ? prev.bg : '', bg: sc.bg, prevLight: prev ? prev.light : '', light: sc.light }); else if (bgHit && lightHit && prev && sc.trans === 'cut') sc.trans = transitionForChange({ prevBg: prev.bg, bg: sc.bg, prevLight: prev.light, light: sc.light });
   }
 
   // ═══════════ ⑥ EXPORT ═══════════
@@ -3152,8 +3553,9 @@ export function mount(root) {
   }
   B('export').onclick = async (e) => {
     if (abort) { st.textContent = '⚠ Export is already running — cancel it first. (এক্সপোর্ট চলছে)'; return; }
-    if (aiRunning || voiceState === 'running' || regenCtl || demoVoiceAttaching || aiCharRunning || improveRunning > 0) {
-      st.textContent = '⚠ Another job is running (story/voice/character generation) — finish or stop it before exporting, so the video cannot change mid-encode. (চলমান কাজ শেষ করুন)';
+    const busy = busyReason();
+    if (busy) {
+      st.textContent = `⚠ Another job is running (${busy}) — finish or stop it before exporting, so the video cannot change mid-encode. (চলমান কাজ শেষ করুন)`;
       return;
     }
     const sc = vis();
@@ -3167,13 +3569,18 @@ export function mount(root) {
     P.settings.export = { res: v.res, fps: String(v.fps), format: v.format, quality: v.quality, from: rangeExplicit ? String(v.from) : '1', to: rangeExplicit ? String(v.to) : '999', rangeExplicit };
     const a = sc[i0].start; const b2 = sc[i1].end; const W = v.w; const H = v.h; const fps = v.fps;
     const rangeScenes = sc.slice(i0, i1 + 1);
+    const clipDurs = rangeScenes.map((x) => { const cl = currentClip(x); return cl ? clipEffDur(cl) : null; });
     const staleN = countSilentLines(rangeScenes, rangeScenes.map((x) => !!currentClip(x)), voiceMode, {
       uploadDuration: voiceMode === 'upload' && voice ? voice.duration : null,
-      clipDurations: rangeScenes.map((x) => { const cl = currentClip(x); return cl ? cl.buf.duration : null; }),
+      clipDurations: clipDurs,
     });
-    if (staleN && e.target.dataset.silentOk !== '1') {
-      e.target.dataset.silentOk = '1'; e.target.textContent = `⚠ Export anyway — ${staleN} silent line(s) (তবু এক্সপোর্ট)`;
-      st.textContent = `⚠ ${staleN} line(s) have no current voice and will be SILENT in the video. Voice them in step 4, or press Export again to export anyway. (ভয়েস ছাড়া লাইন নীরব থাকবে)`;
+    // B-04: a clip longer than its manual/SRT scene would overlap the
+    // next line — warn on the same two-press gate; playback is also
+    // clamped at the scene end, so exporting anyway trims the tail.
+    const overlapN = voiceMode === 'ai' ? countClipOverlaps(rangeScenes, rangeScenes.map((x) => !!currentClip(x)), clipDurs) : 0;
+    if ((staleN || overlapN) && e.target.dataset.silentOk !== '1') {
+      e.target.dataset.silentOk = '1'; e.target.textContent = `⚠ Export anyway${staleN ? ` — ${staleN} silent line(s)` : ''}${overlapN ? ` — ${overlapN} overlapping line(s)` : ''} (তবু এক্সপোর্ট)`;
+      st.textContent = `⚠ ${staleN ? `${staleN} line(s) have no current voice and will be SILENT in the video. ` : ''}${overlapN ? `${overlapN} voice clip(s) are longer than their scene and will be trimmed at the scene end so they cannot talk over the next line — lengthen those scenes (or turn off manual duration) to hear the full line. ` : ''}Fix in step 4/5, or press Export again to export anyway. (সতর্কতা দেখে আবার চাপুন)`;
       return;
     }
     delete e.target.dataset.silentOk; e.target.textContent = '● Export video (এক্সপোর্ট)';
@@ -3186,8 +3593,8 @@ export function mount(root) {
       const tEncode = performance.now();
       const r = await U.encodeVideo(cv, { fps, duration: b2 - a, format: v.format, quality: v.quality, audio, signal: abort.signal, draw: (tt) => frame(cx, W, H, a + tt), onProgress: (pr) => { const pct = Math.max(0, Math.min(100, Math.round((Number(pr) || 0) * 100))); bar.style.width = `${pct}%`; const el = (performance.now() - tEncode) / 1000; U.$('.est', ep).textContent = pr > 0.02 ? `${pct}% · ${W}×${H} · elapsed ${fmt(el)} · about ${fmt((el / pr) * (1 - pr))} left — Cancel stops it` : `Starting… ${W}×${H}`; } });
       if (abort.signal.aborted) { const er = new Error('Cancelled'); er.name = 'AbortError'; throw er; }
-      showExportDone(r.blob, exportFileName({ projectName: P.story.title || P.name, title: P.story.title, from: i0 + 1, to: i1 + 1, w: W, h: H, ext: r.ext }), `${W}×${H} · ${fps}fps · length ${fmt(b2 - a)} · scenes ${i0 + 1}–${i1 + 1}${staleN ? ` · ⚠ ${staleN} line(s) had stale/missing voice and are silent — re-voice in step 4` : ''}${r.warning ? ` · ⚠ ${r.warning}` : ''}`);
-      if (staleN || r.warning) st.textContent = `⚠ Video ready${staleN ? `, but ${staleN} line(s) had stale/missing voice and are silent in it — re-voice in step 4, then export again` : ''}${r.warning ? `. ${r.warning}` : ''} (সতর্কতা দেখুন)`;
+      showExportDone(r.blob, exportFileName({ projectName: P.story.title || P.name, title: P.story.title, from: i0 + 1, to: i1 + 1, w: W, h: H, ext: r.ext }), `${W}×${H} · ${fps}fps · length ${fmt(b2 - a)} · scenes ${i0 + 1}–${i1 + 1}${staleN ? ` · ⚠ ${staleN} line(s) had stale/missing voice and are silent — re-voice in step 4` : ''}${overlapN ? ` · ⚠ ${overlapN} clip(s) trimmed at scene end (longer than scene)` : ''}${r.warning ? ` · ⚠ ${r.warning}` : ''}`);
+      if (staleN || overlapN || r.warning) st.textContent = `⚠ Video ready${staleN ? `, but ${staleN} line(s) had stale/missing voice and are silent in it — re-voice in step 4, then export again` : ''}${overlapN ? `, ${overlapN} clip(s) were trimmed at their scene end` : ''}${r.warning ? `. ${r.warning}` : ''} (সতর্কতা দেখুন)`;
     } catch (err) { st.textContent = (err.message === 'Cancelled' || err.name === 'AbortError') ? 'Cancelled (বাতিল করা হয়েছে)' : `Problem: ${err.message}`; }
     e.target.disabled = false; const cb2 = B('cancel'); if (cb2) cb2.disabled = true; bar.style.width = '0'; abort = null; saveAutosave(true);
   };
@@ -3200,11 +3607,13 @@ export function mount(root) {
     const portrait = H > W;
     const c = U.canvas(W, H); const x = c.getContext('2d');
     const keep = { subs: P.settings.subs, wm: P.settings.watermark };
+    const thumbAt = thumbFrameTime(vis(), t);
     try {
       P.settings.subs = 'none'; P.settings.watermark = '';
-      // Current frame for every scene type — title/info/outro framing is
-      // honoured instead of jumping to the first story scene (B-11).
-      frame(x, W, H, t);
+      // C11 clean frame: no watermark, scene overlay or episode
+      // badge under the thumbnail text; a title/outro playhead uses
+      // the first story frame instead of baking in title/subscribe.
+      frame(x, W, H, thumbAt.time, { clean: true });
     } finally {
       P.settings.subs = keep.subs; P.settings.watermark = keep.wm;
     }
@@ -3216,9 +3625,7 @@ export function mount(root) {
     let lines = wrap(x, T, W * 0.9);
     while (lines.length && (lines.length > 3 || Math.max(...lines.map((l) => x.measureText(l).width)) > W * 0.92) && fs > 28) { fs -= 4; x.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; lines = wrap(x, T, W * 0.9); }
     if (lines.length > 3) { // ellipsise the overflow instead of running off-frame (T-1)
-      let last = lines.slice(2).join(' ');
-      while (last && x.measureText(`${last}…`).width > W * 0.9) last = last.slice(0, -1);
-      lines = [lines[0], lines[1], `${last}…`];
+      lines = [lines[0], lines[1], fitTextToWidth(lines.slice(2).join(' '), W * 0.9, (v) => x.measureText(v).width)];
     }
     const topY = Math.round(H * (portrait ? 0.14 : 0.15));
     lines.forEach((l, i) => { const y = topY + i * fs * 1.12; x.lineWidth = fs * 0.16; x.strokeStyle = '#000'; x.strokeText(l, W / 2, y); x.fillStyle = fill; x.fillText(l, W / 2, y); });
@@ -3231,7 +3638,7 @@ export function mount(root) {
       let sfs = 44; x.font = `800 ${sfs}px "${FONT}", sans-serif`;
       let subLines = wrap(x, Sx, W - 160);
       while (subLines.length > 2 && sfs > 18) { sfs -= 2; x.font = `800 ${sfs}px "${FONT}", sans-serif`; subLines = wrap(x, Sx, W - 160); }
-      if (subLines.length > 2) { let last = subLines.slice(1).join(' '); while (last && x.measureText(`${last}…`).width > W - 160) last = last.slice(0, -1); subLines = [subLines[0], `${last}…`]; }
+      if (subLines.length > 2) subLines = [subLines[0], fitTextToWidth(subLines.slice(1).join(' '), W - 160, (v) => x.measureText(v).width)];
       const tw = Math.min(W - 80, Math.max(...subLines.map((l) => x.measureText(l).width)) + 40);
       const pillH = Math.round(subLines.length * sfs * 1.25 + 24);
       const pillX = W - tw - 40; const pillY = H - 40 - pillH;
@@ -3243,7 +3650,7 @@ export function mount(root) {
     }
     const thumbBlob = await U.canvasBlob(c);
     if (!thumbBlob) throw new Error('could not render the thumbnail');
-    U.download(thumbBlob, `${hook ? 'hook_thumbnail' : 'thumbnail'}_${W}x${H}.png`); st.textContent = `✓ Thumbnail PNG downloaded (${thumbAspect} · ${W}×${H}).`;
+    U.download(thumbBlob, `${hook ? 'hook_thumbnail' : 'thumbnail'}_${W}x${H}.png`); st.textContent = `✓ Thumbnail PNG downloaded (${thumbAspect} · ${W}×${H})${thumbAt.redirected ? ' — used a story frame (playhead was on the title/outro card)' : ''}${T.trim() ? '' : ' — ⚠ big text was empty, so the thumbnail has no headline'}.`;
   }
   B('thumb').onclick = () => { makeThumb(false).catch((err) => { st.textContent = `Problem: thumbnail failed — ${err.message}`; }); };
   B('thumb9').onclick = () => { makeThumb(true).catch((err) => { st.textContent = `Problem: thumbnail failed — ${err.message}`; }); };

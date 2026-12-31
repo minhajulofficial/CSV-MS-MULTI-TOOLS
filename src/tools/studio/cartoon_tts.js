@@ -80,6 +80,239 @@ export function isDailyQuotaText(text) {
   return /per\s*day|daily|requestsPerDay|RPD|quota.*day/i.test(String(text || ''));
 }
 
+
+/* ── Long lines, parked keys, clip quality (audit B-08/B-16) ──────── */
+
+// One TTS request per line is fine for dialogue, but a pasted/SRT line
+// can be thousands of characters: providers truncate or reject those,
+// and the result looks like a silent clip. Lines longer than this are
+// voiced in sentence-boundary chunks and concatenated (see tts()).
+export const TTS_MAX_CHUNK_CHARS = 400;
+// Above this a single "line" is a script, not a line: refuse with
+// guidance instead of silently burning dozens of quota requests.
+export const TTS_MAX_TEXT_CHARS = 12000;
+
+export function formatRetryWait(ms) {
+  const s = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem ? `${h}h ${rem} min` : `${h}h`;
+}
+
+/* Split text into <=maxChars chunks at sentence boundaries (Bangla
+   danda included), then clause/space boundaries, hard-cutting only a
+   single over-long word/run. No non-space character is dropped. */
+export function chunkTtsText(text, maxChars = TTS_MAX_CHUNK_CHARS) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  if (!maxChars || !Number.isFinite(maxChars) || clean.length <= maxChars) return [clean];
+  const sentences = clean.match(/[^।.!?…]+[।.!?…]+["'”’)]*\s*|[^।.!?…]+$/g) || [clean];
+  const chunks = [];
+  let cur = '';
+  const push = () => { if (cur.trim()) chunks.push(cur.trim()); cur = ''; };
+  const addPiece = (piece) => {
+    let rest = piece.trim();
+    while (rest.length > maxChars) {
+      const win = rest.slice(0, maxChars + 1);
+      let cut = Math.max(win.lastIndexOf(' '), win.lastIndexOf(','), win.lastIndexOf(';'), win.lastIndexOf('—'));
+      if (cut < maxChars * 0.4) cut = maxChars; // no usable boundary: hard cut
+      const head = rest.slice(0, cut).trim();
+      if (cur && cur.length + 1 + head.length > maxChars) push();
+      cur = cur ? `${cur} ${head}` : head;
+      push();
+      rest = rest.slice(cut).trim();
+    }
+    if (!rest) return;
+    if (cur && cur.length + 1 + rest.length > maxChars) push();
+    cur = cur ? `${cur} ${rest}` : rest;
+  };
+  sentences.forEach(addPiece);
+  push();
+  return chunks;
+}
+
+/* Concatenate WAV buffers (the format this engine returns) into one.
+   Only same-format PCM16 WAVs can be joined sample-exactly; anything
+   else throws a typed error instead of producing a corrupt file. */
+export function concatWavBuffers(buffers) {
+  const list = (buffers || []).map((b) => (b instanceof Uint8Array ? b : new Uint8Array(b)));
+  if (!list.length) { const e = new Error('No audio parts to join'); e.code = 'TTS_CHUNK_FORMAT'; throw e; }
+  if (list.length === 1) return list[0].buffer.slice(list[0].byteOffset, list[0].byteOffset + list[0].byteLength);
+  let format = null;
+  const datas = [];
+  for (const bytes of list) {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const tag = (o) => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]);
+    if (bytes.length < 44 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') {
+      const e = new Error('Voice parts came back in a format that cannot be joined — split the line into shorter scenes and voice again.');
+      e.code = 'TTS_CHUNK_FORMAT'; throw e;
+    }
+    let fmt = null; let data = null;
+    for (let o = 12; o + 8 <= bytes.length;) {
+      const id = tag(o); const size = v.getUint32(o + 4, true);
+      if (id === 'fmt ') {
+        fmt = { audioFormat: v.getUint16(o + 8, true), channels: v.getUint16(o + 10, true), sampleRate: v.getUint32(o + 12, true), bits: v.getUint16(o + 22, true) };
+      } else if (id === 'data') data = bytes.subarray(o + 8, Math.min(bytes.length, o + 8 + size));
+      o += 8 + size + (size % 2);
+    }
+    if (!fmt || !data || fmt.audioFormat !== 1 || fmt.bits !== 16) {
+      const e = new Error('Voice parts came back in a format that cannot be joined — split the line into shorter scenes and voice again.');
+      e.code = 'TTS_CHUNK_FORMAT'; throw e;
+    }
+    if (!format) format = fmt;
+    else if (fmt.channels !== format.channels || fmt.sampleRate !== format.sampleRate) {
+      const e = new Error('Voice parts have mismatched audio formats and cannot be joined — split the line into shorter scenes and voice again.');
+      e.code = 'TTS_CHUNK_FORMAT'; throw e;
+    }
+    datas.push(data);
+  }
+  const total = datas.reduce((n, d) => n + d.length, 0);
+  const out = new Uint8Array(44 + total);
+  const v = new DataView(out.buffer);
+  const w = (o, s) => { for (let i = 0; i < s.length; i += 1) v.setUint8(o + i, s.charCodeAt(i)); };
+  const blockAlign = format.channels * 2;
+  w(0, 'RIFF'); v.setUint32(4, 36 + total, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, format.channels, true);
+  v.setUint32(24, format.sampleRate, true); v.setUint32(28, format.sampleRate * blockAlign, true);
+  v.setUint16(32, blockAlign, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, total, true);
+  let o = 44;
+  datas.forEach((d) => { out.set(d, o); o += d.length; });
+  return out.buffer;
+}
+
+/* Rough spoken duration for validation only (not timeline timing):
+   ~12 spoken chars/sec plus a fixed overhead. Thresholds in
+   analyzeClip are wide, so this only flags gross truncation. */
+export function estimateSpeechSeconds(text) {
+  const chars = String(text || '').replace(/\s+/g, '').length;
+  return chars ? chars / 12 + 0.4 : 0;
+}
+
+/* Validate a decoded voice clip (audit B-16): a silent, truncated or
+   wrong-length clip must not count as "voiced". Works on any
+   AudioBuffer-like object. `ok` is false only for severe issues;
+   head/tail silence and clipping are reported in `issues` too. */
+export function analyzeClip(buffer, { text = '', expectedSec = null, silenceThreshold = 0.01 } = {}) {
+  const empty = { ok: false, issues: ['no-buffer'], durationSec: 0, peak: 0, rms: 0, headSilenceSec: 0, tailSilenceSec: 0, expectedSec: null };
+  if (!buffer || typeof buffer.getChannelData !== 'function' || !buffer.length) return empty;
+  const sr = buffer.sampleRate || 44100;
+  const channels = Math.max(1, buffer.numberOfChannels || 1);
+  const length = buffer.length;
+  const step = Math.max(1, Math.floor(length / 2000000));
+  let peak = 0; let sumSq = 0; let count = 0; let firstAbove = -1; let lastAbove = -1;
+  const datas = [];
+  for (let ch = 0; ch < channels; ch += 1) datas.push(buffer.getChannelData(ch));
+  for (let i = 0; i < length; i += step) {
+    let framePeak = 0;
+    for (let ch = 0; ch < channels; ch += 1) {
+      const s = datas[ch][i] || 0;
+      const a = Math.abs(s);
+      if (a > framePeak) framePeak = a;
+      sumSq += s * s; count += 1;
+    }
+    if (framePeak > peak) peak = framePeak;
+    if (framePeak >= silenceThreshold) { if (firstAbove < 0) firstAbove = i; lastAbove = i; }
+  }
+  const durationSec = Number.isFinite(buffer.duration) ? buffer.duration : length / sr;
+  const rms = count ? Math.sqrt(sumSq / count) : 0;
+  const headSilenceSec = firstAbove < 0 ? durationSec : firstAbove / sr;
+  const tailSilenceSec = lastAbove < 0 ? durationSec : Math.max(0, durationSec - (lastAbove + step) / sr);
+  const expected = expectedSec != null ? expectedSec : (text ? estimateSpeechSeconds(text) : null);
+  const issues = [];
+  if (durationSec < 0.15) issues.push('too-short');
+  if (peak < 0.01 || rms < 0.002) issues.push('silent');
+  if (expected && durationSec < expected * 0.35) issues.push('much-shorter-than-text');
+  if (expected && durationSec > expected * 2.5 + 2) issues.push('much-longer-than-text');
+  if (headSilenceSec > 0.6) issues.push('long-head-silence');
+  if (tailSilenceSec > 0.8) issues.push('long-tail-silence');
+  if (peak > 0.999) issues.push('clipping');
+  const severe = ['too-short', 'silent', 'much-shorter-than-text'];
+  return {
+    ok: !issues.some((i) => severe.includes(i)),
+    issues, durationSec, peak, rms, headSilenceSec, tailSilenceSec,
+    expectedSec: expected,
+  };
+}
+
+/* Gain that brings a clip toward a common loudness without clipping
+   (audit B-16: Gemini/Azure/demo clips sit at different levels). */
+export function normalizeClipGain(buffer, { targetRms = 0.12, maxPeak = 0.95, maxGain = 4, minGain = 0.25 } = {}) {
+  const a = analyzeClip(buffer);
+  if (!a.rms || a.issues.includes('silent')) return { gain: 1, peak: a.peak, rms: a.rms, peakAfter: a.peak, rmsAfter: a.rms, clamped: false };
+  let gain = targetRms / a.rms;
+  if (a.peak * gain > maxPeak) gain = maxPeak / a.peak;
+  const clampedGain = Math.max(minGain, Math.min(maxGain, gain));
+  return {
+    gain: clampedGain, peak: a.peak, rms: a.rms,
+    peakAfter: a.peak * clampedGain, rmsAfter: a.rms * clampedGain,
+    clamped: clampedGain !== gain,
+  };
+}
+
+/* Apply normalizeClipGain in place (AudioBuffer channel data is
+   mutable). Call before computing envelope/storing the clip. */
+export function normalizeClip(buffer, opts = {}) {
+  const plan = normalizeClipGain(buffer, opts);
+  if (plan.gain !== 1 && buffer && typeof buffer.getChannelData === 'function') {
+    for (let ch = 0; ch < Math.max(1, buffer.numberOfChannels || 1); ch += 1) {
+      const d = buffer.getChannelData(ch);
+      for (let i = 0; i < d.length; i += 1) d[i] *= plan.gain;
+    }
+  }
+  return plan;
+}
+
+export function clipTrimPlan(buffer, { silenceThreshold = 0.01, padSec = 0.05 } = {}) {
+  const a = analyzeClip(buffer, { silenceThreshold });
+  const startSec = Math.max(0, a.headSilenceSec - padSec);
+  const endSec = Math.min(a.durationSec, a.durationSec - a.tailSilenceSec + padSec);
+  return {
+    startSec, endSec,
+    headSilenceSec: a.headSilenceSec, tailSilenceSec: a.tailSilenceSec,
+    trimmedSec: Math.max(0, a.durationSec - Math.max(0, endSec - startSec)),
+    worthTrimming: endSec > startSec && (a.headSilenceSec > padSec + 0.05 || a.tailSilenceSec > padSec + 0.05),
+  };
+}
+
+/* Return a head/tail-silence-trimmed copy, or the original buffer
+   when there is nothing worth trimming / no buffer factory exists.
+   createBuffer(channels, length, sampleRate) is injectable; the
+   AudioBuffer constructor is used when available. */
+export function trimClip(buffer, { createBuffer = null, silenceThreshold = 0.01, padSec = 0.05 } = {}) {
+  const plan = clipTrimPlan(buffer, { silenceThreshold, padSec });
+  if (!buffer || !plan.worthTrimming) return { buffer, trimmed: false, ...plan };
+  const sr = buffer.sampleRate || 44100;
+  const start = Math.floor(plan.startSec * sr);
+  const end = Math.min(buffer.length, Math.ceil(plan.endSec * sr));
+  if (end - start < Math.round(sr * 0.05)) return { buffer, trimmed: false, ...plan };
+  let out = null;
+  try {
+    out = createBuffer
+      ? createBuffer(buffer.numberOfChannels, end - start, sr)
+      : new AudioBuffer({ length: end - start, numberOfChannels: buffer.numberOfChannels, sampleRate: sr });
+  } catch { return { buffer, trimmed: false, ...plan }; }
+  for (let ch = 0; ch < buffer.numberOfChannels; ch += 1) {
+    const slice = buffer.getChannelData(ch).subarray(start, end);
+    if (typeof out.copyToChannel === 'function') out.copyToChannel(slice, ch);
+    else out.getChannelData(ch).set(slice);
+  }
+  return { buffer: out, trimmed: true, ...plan };
+}
+
+/* Pacing lower bound for a voice batch (audit B-08): with per-entry
+   start intervals, starts proceed at sum(1/interval). One Gemini key
+   (21s) voicing 27 lines is ~9 minutes before request time — the UI
+   should say so instead of looking hung. */
+export function estimateBatchPacingMs(count, intervalsMs) {
+  const intervals = (intervalsMs || []).filter((n) => Number.isFinite(n) && n > 0);
+  if (!intervals.length || !count || count <= 1) return 0;
+  const ratePerMs = intervals.reduce((sum, n) => sum + 1 / n, 0);
+  return Math.round((count - 1) / ratePerMs);
+}
+
 function b64ToBytes(b64) {
   const bin = atob(b64); const u = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i);
@@ -122,12 +355,23 @@ export function createTtsEngine({
   poolMinIntervalMs = POOL_TTS_MIN_INTERVAL_MS,
   maxWaitMs = MAX_WAIT_MS,
   timeoutMs = REQUEST_TIMEOUT_MS,
+  maxChunkChars = TTS_MAX_CHUNK_CHARS,
+  maxTextChars = TTS_MAX_TEXT_CHARS,
   sharedState = null,
 } = {}) {
   // Main + per-provider engines over the same physical keys share
   // parked/pacing state (audit-2 #10) instead of pacing independently.
   const parkedUntil = (sharedState && sharedState.parkedUntil) || new Map(); // key -> epoch ms
   const nextStartAt = (sharedState && sharedState.nextStartAt) || new Map(); // key -> epoch ms (pacing)
+  const parkReasons = (sharedState && sharedState.parkReasons) || new Map(); // key -> {reason, until}
+  // Park with a reason so a later line that never gets to try a key can
+  // still report WHY and WHEN to retry (audit B-08), instead of a
+  // generic TTS_FAILED.
+  const park = (entry, ms, reason) => {
+    const until = nowImpl() + ms;
+    parkedUntil.set(entryId(entry), until);
+    parkReasons.set(entryId(entry), { reason, until });
+  };
   let workingModel = null;
   let workingFormat = 'new';
   let rrCursor = 0;
@@ -181,7 +425,15 @@ export function createTtsEngine({
         nextStartAt.set(entryId(best.entry), now + interval);
         return best;
       }
-      if (wait > maxWaitMs) return null; // all remaining keys parked long
+      if (wait > maxWaitMs) {
+        // All remaining keys parked long: report when/why so the
+        // caller error is specific (audit B-08), not generic.
+        const parkedAt = parkedUntil.get(entryId(best.entry)) || 0;
+        const reason = parkedAt >= (nextStartAt.get(entryId(best.entry)) || 0)
+          ? ((parkReasons.get(entryId(best.entry)) || {}).reason || 'parked')
+          : 'pacing';
+        return { parked: true, entry: best.entry, idx: best.idx, readyAt: best.readyAt, waitMs: wait, reason };
+      }
       if (onNote) onNote(`Voice rate limit — retrying in ${Math.ceil(wait / 1000)}s…`);
       // eslint-disable-next-line no-await-in-loop
       await sleepAbortable(wait, signal);
@@ -293,8 +545,8 @@ export function createTtsEngine({
     }
   }
 
-  // tts(text, voice, style, signal, onNote) -> ArrayBuffer (WAV)
-  async function tts(text, voice, style, signal, onNote) {
+  // One provider request for one (already chunk-sized) text.
+  async function ttsOnce(text, voice, style, signal, onNote) {
     const seenEntry = new Set();
     const entries = (getKeys() || []).filter((e) => e && (e.key || isPool(e)))
       .filter((e) => { const id = entryId(e); if (seenEntry.has(id)) return false; seenEntry.add(id); return true; });
@@ -304,10 +556,12 @@ export function createTtsEngine({
     let sawQuota = false;
     let sawAuth = false;
     let quotaRetries = 0;
+    let parkedInfo = null;
 
     for (;;) {
       // eslint-disable-next-line no-await-in-loop
       const picked = await pickKey(entries, signal, onNote, tried);
+      if (picked && picked.parked) { parkedInfo = picked; break; }
       if (!picked) {
         // Every key tried and at least one was rate-limited: if the
         // shortest park ends soon, wait it out and retry this same line
@@ -348,10 +602,10 @@ export function createTtsEngine({
             // per-request cap): park briefly so the next line reaches
             // the next vault keys. None remain: park until the
             // server's next-key time (capped) instead of hammering.
-            const park = moreVault
+            const parkMs = moreVault
               ? 2000
               : Math.min(Math.max(Number(err.retryAfterMs) || PARK_RATE_MS, 2000), PARK_DAILY_MS);
-            parkedUntil.set(entryId(entry), nowImpl() + park);
+            park(entry, parkMs, 'quota');
             if (onNote && entries.length > 1) {
               onNote(`Vault ${providerLabel(entry)} keys are out of quota — switching to the next source…`);
             }
@@ -363,16 +617,16 @@ export function createTtsEngine({
             // out, or free plan — vault voice is Pro/included only):
             // park it for the session and let direct keys carry the
             // batch. Never hang, never silently stop.
-            parkedUntil.set(entryId(entry), nowImpl() + PARK_AUTH_MS);
+            park(entry, PARK_AUTH_MS, 'disabled');
             if (code === 'pool-plan-required' && onNote && entries.length > 1) {
               onNote('Vault voice is Pro/included only — continuing with your own/admin key…');
             }
           } else if (code === 'pool-auth' || err.status === 401 || err.status === 403) {
             sawAuth = true;
-            parkedUntil.set(entryId(entry), nowImpl() + (moreVault ? 2000 : PARK_AUTH_MS));
+            park(entry, (moreVault ? 2000 : PARK_AUTH_MS), 'auth');
             if (onNote && entries.length > 1) onNote(`Vault ${providerLabel(entry)} key rejected — switching to the next source…`);
           } else {
-            parkedUntil.set(entryId(entry), nowImpl() + 15000);
+            park(entry, 15000, 'error');
           }
           if (signal && signal.aborted) throw abortError();
           continue;
@@ -390,21 +644,21 @@ export function createTtsEngine({
           if (code === 'direct-quota' || err.status === 429) {
             sawQuota = true;
             const monthly = /quota|monthly|allowance|exceeded/i.test(String(err.message || ''));
-            const park = monthly
+            const parkMs = monthly
               ? PARK_DAILY_MS
               : Math.min(Math.max(Number(err.retryAfterMs) || PARK_RATE_MS, 2000), PARK_DAILY_MS);
-            parkedUntil.set(entryId(entry), nowImpl() + park);
+            park(entry, parkMs, 'quota');
             if (onNote && entries.length > 1) {
               onNote(`An Azure key hit its quota/rate limit — switching to the next key/source (${idx + 1}/${entries.length})…`);
             }
           } else if (code === 'provider-disabled' || code === 'pool-unavailable' || code === 'unauthenticated') {
-            parkedUntil.set(entryId(entry), nowImpl() + PARK_AUTH_MS);
+            park(entry, PARK_AUTH_MS, 'disabled');
           } else if (code === 'direct-auth' || err.status === 401 || err.status === 403) {
             sawAuth = true;
-            parkedUntil.set(entryId(entry), nowImpl() + PARK_AUTH_MS);
+            park(entry, PARK_AUTH_MS, 'auth');
             if (onNote && entries.length > 1) onNote('An Azure key was rejected (key/region mismatch?) — switching to the next key/source…');
           } else {
-            parkedUntil.set(entryId(entry), nowImpl() + 15000);
+            park(entry, 15000, 'error');
           }
           if (signal && signal.aborted) throw abortError();
           continue;
@@ -466,8 +720,8 @@ export function createTtsEngine({
             sawQuota = true;
             const hint = parseRetryHintMs(body)
               || parseRetryHintMs(res.headers && res.headers.get && res.headers.get('retry-after'));
-            const park = isDailyQuotaText(body) ? PARK_DAILY_MS : Math.max(PARK_RATE_MS, (hint || 0) + 2000);
-            parkedUntil.set(entryId(entry), nowImpl() + park);
+            const parkMs = isDailyQuotaText(body) ? PARK_DAILY_MS : Math.max(PARK_RATE_MS, (hint || 0) + 2000);
+            park(entry, parkMs, 'quota');
             if (onNote && entries.length > 1) {
               onNote(`A Gemini key is out of quota (${res.status}) — switching to the next key (${idx + 1}/${entries.length})…`);
             }
@@ -476,7 +730,7 @@ export function createTtsEngine({
           }
           if (res.status === 401 || res.status === 403) {
             sawAuth = true;
-            parkedUntil.set(entryId(entry), nowImpl() + PARK_AUTH_MS);
+            park(entry, PARK_AUTH_MS, 'auth');
             if (onNote && entries.length > 1) onNote('A Gemini key was rejected — switching to the next key…');
             keyDone = true;
             break;
@@ -493,35 +747,127 @@ export function createTtsEngine({
       if (signal && signal.aborted) throw abortError();
     }
 
+    // Retry ETA from the earliest-ready entry, whether this line
+    // tried a key or found every key already parked (audit B-08:
+    // later lines used to fail with a generic TTS_FAILED and no
+    // retry time even though the park expiry was known).
+    const now = nowImpl();
+    const earliestReady = Math.min(...entries.map((e) => Math.max(parkedUntil.get(entryId(e)) || 0, nextStartAt.get(entryId(e)) || 0)));
+    const retryAfterMs = Math.max(0, earliestReady - now);
+    const parkedReason = parkedInfo ? parkedInfo.reason : null;
+    const isQuota = sawQuota || parkedReason === 'quota';
+    const isAuth = sawAuth || parkedReason === 'auth';
+    const retryNote = retryAfterMs > 1000 ? ` Retry in about ${formatRetryWait(retryAfterMs)}.` : '';
     const err = new Error(
-      sawQuota
-        ? 'All voice keys are out of quota (429). Try again later, or add more Gemini/Azure keys in API Settings — more keys means it keeps switching. (সব key-র quota শেষ।)'
-        : sawAuth
-          ? 'Voice key rejected (401/403). Check the Gemini/Azure key (and Azure region) in API settings.'
-          : (lastErr ? lastErr.message : 'Voice generation failed'),
+      isQuota
+        ? `All voice keys are out of quota (429).${retryNote} Or add more Gemini/Azure keys in API Settings — more keys means it keeps switching. (সব key-র quota শেষ।)`
+        : isAuth
+          ? `Voice key rejected (401/403). Check the Gemini/Azure key (and Azure region) in API settings.${retryNote}`
+          : parkedInfo
+            ? `All voice keys are parked (${parkedReason === 'disabled' ? 'voice source unavailable/disabled — check API settings' : 'rate limit'}).${retryNote}`
+            : (lastErr ? lastErr.message : 'Voice generation failed'),
     );
-    err.code = sawQuota ? 'QUOTA_ALL' : sawAuth ? 'AUTH_ALL' : 'TTS_FAILED';
+    err.code = isQuota ? 'QUOTA_ALL' : isAuth ? 'AUTH_ALL' : parkedInfo ? 'PARKED_ALL' : 'TTS_FAILED';
+    err.retryAfterMs = retryAfterMs;
+    err.retryAt = retryAfterMs ? now + retryAfterMs : null;
+    err.parked = !!parkedInfo || retryAfterMs > maxWaitMs;
+    if (parkedInfo && onNote) onNote(`All voice keys are parked — retry in about ${formatRetryWait(retryAfterMs)}…`);
     throw err;
   }
 
-  return { tts, _parkedUntil: parkedUntil };
+  // tts(text, voice, style, signal, onNote) -> ArrayBuffer (WAV).
+  // Long lines are chunked at sentence boundaries and joined
+  // (audit B-16); empty/absurd lines fail before spending quota.
+  async function tts(text, voice, style, signal, onNote) {
+    const clean = String(text || '').trim();
+    if (!clean) { const e = new Error('Nothing to voice — the line is empty.'); e.code = 'EMPTY_TEXT'; throw e; }
+    if (maxTextChars && clean.length > maxTextChars) {
+      const e = new Error(`This line is too long to voice (${clean.length.toLocaleString('en-US')} characters, limit ${maxTextChars.toLocaleString('en-US')}) — split it into shorter scenes.`);
+      e.code = 'TEXT_TOO_LONG'; throw e;
+    }
+    const chunks = chunkTtsText(clean, maxChunkChars);
+    if (chunks.length <= 1) return ttsOnce(clean, voice, style, signal, onNote);
+    if (onNote) onNote(`Long line — voicing in ${chunks.length} parts…`);
+    const parts = [];
+    for (let i = 0; i < chunks.length; i += 1) {
+      if (signal && signal.aborted) throw abortError();
+      if (onNote) onNote(`Voicing long line, part ${i + 1}/${chunks.length}…`);
+      // Sequential on purpose: order is the dialogue order, and
+      // pacing/rotation inside ttsOnce spreads the parts over keys.
+      // eslint-disable-next-line no-await-in-loop
+      parts.push(await ttsOnce(chunks[i], voice, style, signal, onNote));
+    }
+    return concatWavBuffers(parts);
+  }
+
+  const currentEntries = () => {
+    const seen = new Set();
+    return (getKeys() || []).filter((e) => e && (e.key || isPool(e)))
+      .filter((e) => { const id = entryId(e); if (seen.has(id)) return false; seen.add(id); return true; });
+  };
+  const intervalOf = (entry) => (isPool(entry) ? poolMinIntervalMs
+    : providerOf(entry) === 'azure' ? azureMinIntervalMs : minIntervalMs);
+
+  return {
+    tts,
+    _parkedUntil: parkedUntil,
+    // Pacing lower bound for voicing `count` lines with the current
+    // keys (audit B-08 ETA). ms is null when no key is available.
+    estimateBatchMs(count) {
+      const entries = currentEntries();
+      if (!entries.length) return { ms: null, entries: 0 };
+      return { ms: estimateBatchPacingMs(count, entries.map(intervalOf)), entries: entries.length };
+    },
+    // Milliseconds until the earliest key can start (0 = now,
+    // null = no keys). Lets the UI show a retry ETA up front.
+    nextRetryMs() {
+      const entries = currentEntries();
+      if (!entries.length) return null;
+      const now = nowImpl();
+      return Math.max(0, Math.min(...entries.map((e) => Math.max(parkedUntil.get(entryId(e)) || 0, nextStartAt.get(entryId(e)) || 0))) - now);
+    },
+    // Parked state without any key material.
+    parkedSnapshot() {
+      const now = nowImpl();
+      return currentEntries().map((e) => ({
+        provider: providerOf(e),
+        source: e.source || 'user',
+        reason: (parkReasons.get(entryId(e)) || {}).reason || null,
+        retryAfterMs: Math.max(0, Math.max(parkedUntil.get(entryId(e)) || 0, nextStartAt.get(entryId(e)) || 0) - now),
+      }));
+    },
+  };
 }
 
 // Batch runner: a failed item NEVER stops the batch (except NO_KEY,
-// where every item would fail identically, or explicit user stop).
-// onProgress({done, failed, pending, total, item, error}) after each item.
-// onSuccess(item) fires only for real successes — the only place a
-// future credit charge may hook in.
-export async function runVoiceBatch(items, makeOne, { concurrency = 2, shouldStop = () => false, onProgress, onSuccess } = {}) {
+// where every item would fail identically, explicit user stop, or all
+// keys parked long — audit B-08: remaining items then stay *pending*
+// with a retry ETA instead of each "failing" instantly against parked
+// keys with a misleading message).
+// onProgress({done, failed, pending, total, item, error, elapsedMs,
+// etaMs}) after each item; etaMs is a rate-based estimate (null until
+// the first item finishes). onSuccess(item) fires only for real
+// successes — the only place a future credit charge may hook in.
+// Additive options: parkedShortCircuitMs (default 90s; Infinity
+// disables), nowImpl (injectable clock for tests/ETA).
+export async function runVoiceBatch(items, makeOne, { concurrency = 2, shouldStop = () => false, onProgress, onSuccess, parkedShortCircuitMs = 90000, nowImpl = () => Date.now() } = {}) {
   const queue = [...items];
   const total = items.length;
+  const startedAt = nowImpl();
   let done = 0;
   let failed = 0;
   const failures = [];
   let noKey = false;
+  let parked = null; // {code, retryAfterMs, retryAt}
+
+  const etaMs = () => {
+    const processed = done + failed;
+    if (!processed || !queue.length) return queue.length ? null : 0;
+    return Math.round(((nowImpl() - startedAt) / processed) * queue.length);
+  };
 
   async function worker() {
-    while (queue.length && !shouldStop() && !noKey) {
+    while (queue.length && !shouldStop() && !noKey && !parked) {
       const item = queue.shift();
       try {
         // eslint-disable-next-line no-await-in-loop
@@ -539,6 +885,10 @@ export async function runVoiceBatch(items, makeOne, { concurrency = 2, shouldSto
         } else {
           failed += 1;
           failures.push({ item, error: err });
+          if (err && ['QUOTA_ALL', 'AUTH_ALL', 'PARKED_ALL'].includes(err.code)
+            && Number(err.retryAfterMs) > parkedShortCircuitMs) {
+            parked = { code: err.code, retryAfterMs: Number(err.retryAfterMs), retryAt: err.retryAt || null };
+          }
         }
       }
       if (onProgress) {
@@ -546,6 +896,9 @@ export async function runVoiceBatch(items, makeOne, { concurrency = 2, shouldSto
           done, failed, pending: queue.length, total, item,
           error: failures.length && failures[failures.length - 1].item === item
             ? failures[failures.length - 1].error : null,
+          elapsedMs: nowImpl() - startedAt,
+          etaMs: parked ? parked.retryAfterMs : etaMs(),
+          parked: !!parked,
         });
       }
     }
@@ -555,10 +908,15 @@ export async function runVoiceBatch(items, makeOne, { concurrency = 2, shouldSto
   return {
     done,
     failed,
-    pending: queue.length + (noKey ? 0 : 0),
+    pending: queue.length,
     total,
     failures,
     noKey,
+    parked: !!parked,
+    retryAfterMs: parked ? parked.retryAfterMs : null,
+    retryAt: parked ? parked.retryAt : null,
+    elapsedMs: nowImpl() - startedAt,
+    etaMs: parked ? parked.retryAfterMs : etaMs(),
     stopped: shouldStop(),
     complete: done === total,
   };

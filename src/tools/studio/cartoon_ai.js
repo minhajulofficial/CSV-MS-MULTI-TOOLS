@@ -122,6 +122,55 @@ export function resolveVoiceForProvider(providerId, voice) {
   return providerId === 'azure' ? azureVoiceForGeminiVoice(voice) : voice;
 }
 
+// B-01: Azure has only 2 Bangla neural voices per gender, so the plain
+// modulo mapping made the 3rd same-gender character share the 1st
+// character's exact voice. Every Gemini voice name now also gets a
+// deterministic prosody variant, so characters who share an Azure
+// base voice still sound like different people, and the SAME
+// character always gets the SAME variant on every line. The variant
+// rides in the style string sent to the Azure relay, using the
+// keywords the relay already maps to SSML prosody (deep → pitch
+// -6%, young → pitch +10%, slow/fast → rate ∓12%): pitch × pace
+// gives 9 distinct variants per base voice. The explicit
+// "(pitch … semitones, rate …)" tail is there so a future relay can
+// honour finer steps; today's relay ignores it.
+const AZURE_VARIANTS = [
+  {}, { pitch: 'deep', pace: 'slow' }, { pitch: 'young', pace: 'fast' },
+  { pitch: 'deep', pace: 'fast' }, { pitch: 'young', pace: 'slow' },
+  { pitch: 'deep' }, { pitch: 'young' }, { pace: 'slow' }, { pace: 'fast' },
+];
+export function azureVoiceVariantFor(voice) {
+  const name = String(voice || '');
+  if (AZURE_VOICES.female.includes(name) || AZURE_VOICES.male.includes(name)) {
+    return { voice: name, pitch: null, pace: null, pitchSemitones: 0, rate: 1, explicit: true };
+  }
+  const fi = VOICES.female.indexOf(name);
+  const mi = VOICES.male.indexOf(name);
+  const gender = fi >= 0 ? 'female' : 'male';
+  const idx = fi >= 0 ? fi : mi >= 0 ? mi : 0;
+  const variant = AZURE_VARIANTS[Math.floor(idx / 2) % AZURE_VARIANTS.length];
+  return {
+    voice: AZURE_VOICES[gender][idx % AZURE_VOICES[gender].length],
+    pitch: variant.pitch || null,
+    pace: variant.pace || null,
+    pitchSemitones: variant.pitch === 'deep' ? -1 : variant.pitch === 'young' ? 2 : 0,
+    rate: variant.pace === 'slow' ? 0.88 : variant.pace === 'fast' ? 1.12 : 1,
+    explicit: false,
+  };
+}
+
+export function azureStyleForVoice(voice, style) {
+  const v = azureVoiceVariantFor(voice);
+  if (v.explicit || (!v.pitch && !v.pace)) return style || '';
+  const parts = [];
+  if (v.pitch === 'deep') parts.push('deep voice');
+  if (v.pitch === 'young') parts.push('young bright voice');
+  if (v.pace === 'slow') parts.push('slow pace');
+  if (v.pace === 'fast') parts.push('fast pace');
+  const variant = `${parts.join(', ')} (pitch ${v.pitchSemitones > 0 ? '+' : ''}${v.pitchSemitones} semitones, rate ${v.rate})`;
+  return style ? `${style}; ${variant}` : variant;
+}
+
 // Scene/pose choices offered to the AI are derived from the editor's own
 // registries (cartoon_art.js BGS/POSES) so the prompt can never drift
 // behind the editor again — Phase 2 added 10 scenes + 5 poses that the
@@ -251,6 +300,18 @@ export function infoFloorSeconds(scene) {
   return 1.6 + count * 0.6;
 }
 
+// Chat scenes hold at least this long so the messages can be read
+// (audit C2: a 4-message/97-char chat got only its 3.9s narration =
+// 25 chars/s reading demand). ~14 chars/s is a comfortable reading
+// pace for short chat bubbles; the 1.2s base covers the phone frame
+// appearing before the first bubble is read.
+export function chatFloorSeconds(scene) {
+  const msgs = scene && scene.chat && Array.isArray(scene.chat.messages) ? scene.chat.messages : [];
+  if (!msgs.length) return 0;
+  const chars = msgs.reduce((n, m) => n + spokenChars(m && m.text), 0);
+  return Math.round((1.2 + chars / 14) * 10) / 10;
+}
+
 // Predicted on-timeline seconds for ONE editor/AI scene. With
 // clipSeconds (a real generated clip) this is exactly what
 // retimeAll assigns; without it, the pre-voice estimate. textOf
@@ -265,7 +326,28 @@ export function estimateSceneSeconds(scene, textOf, clipSeconds) {
     ? Number(clipSeconds) + SCENE_HOLD_SEC
     : estimateLineSeconds(text);
   if (sc.type === 'info') d = Math.max(d, infoFloorSeconds(sc));
+  if (sc.type === 'chat') d = Math.max(d, chatFloorSeconds(sc));
   return d;
+}
+
+// Estimated finished seconds for a list of AI part scenes, INCLUDING
+// info/chat reading floors (audit C1/C17: the part QA estimate used
+// to exclude floors, so it disagreed with the preview estimate and
+// the duration budget never saw info/chat time at all).
+export function estimatePartSeconds(scenes) {
+  const list = Array.isArray(scenes) ? scenes : [];
+  let seconds = 0;
+  for (const sc of list) {
+    if (!sc || sc.type === 'title' || sc.type === 'outro') continue;
+    const lines = (sc.lines || []).filter((l) => l && String(l.text || '').trim());
+    if (!lines.length && sc.type !== 'info' && sc.type !== 'chat') continue;
+    // A scene's lines play back to back; an info/chat floor holds the
+    // whole scene, so it replaces (never adds to) a shorter narration.
+    const spoken = lines.reduce((n, l) => n + estimateLineSeconds(l.text), 0);
+    const floor = sc.type === 'info' ? infoFloorSeconds(sc) : sc.type === 'chat' ? chatFloorSeconds(sc) : 0;
+    seconds += Math.max(spoken, floor);
+  }
+  return Math.round(seconds * 10) / 10;
 }
 
 // Whole-story estimate shown in every panel: title + outro + every
@@ -299,30 +381,49 @@ export function extractExplicitLineRange(idea) {
 // minutes*11 guess): one ~60-char line ≈ 7.6s of finished video.
 // An explicit count in the user's prompt wins, and the per-line length
 // instruction then stretches/shrinks so both targets can hold.
-export function targetLineCount(minutes, idea, lang) {
+// Expected info/chat reading-floor time that sits ON TOP of the
+// narration lines already counted in the budget (audit C1: floors
+// were outside the budget, so explainer parts told to add 1-3 info
+// scenes each silently stretched the video). Only the floor excess
+// is reserved — a floor shorter than its narration adds nothing.
+export function floorReserveSeconds(minutes, opts = {}) {
+  if (Number.isFinite(Number(opts.reserveSeconds))) return Math.max(0, Number(opts.reserveSeconds));
+  const mins = Math.max(0.5, Number(minutes) || 3);
+  const genre = opts.genre || '';
+  const model = opts.model || (GENRES[genre] && GENRES[genre].model) || '';
+  if (model === 'village') return 6; // 1-2 chat scenes, ~3s floor excess each
+  if (model === 'explainer') return Math.round(mins * 3); // 1-3 info scenes/part
+  return 0;
+}
+
+export function targetLineCount(minutes, idea, lang, opts = {}) {
   const english = lang === 'en';
   const cps = english ? ENGLISH_CHARS_PER_SEC : BANGLA_CHARS_PER_SEC;
   const lineChars = english ? ENGLISH_TARGET_CHARS_PER_LINE : TARGET_CHARS_PER_LINE;
   const mins = Math.max(0.5, Number(minutes) || 3);
   const targetSeconds = mins * 60;
-  // Title/outro cards are part of the finished duration, so the
-  // spoken-line budget is what remains after them.
-  const speechSeconds = Math.max(30, targetSeconds - TITLE_CARD_SEC - OUTRO_CARD_SEC);
+  // Title/outro cards and info/chat reading floors are part of the
+  // finished duration, so the spoken-line budget is what remains.
+  const reserveSeconds = floorReserveSeconds(mins, opts);
+  const speechSeconds = Math.max(30, targetSeconds - TITLE_CARD_SEC - OUTRO_CARD_SEC - reserveSeconds);
+  const perLineSeconds = lineChars / cps + TTS_LINE_OVERHEAD_SEC + LINE_PAUSE_SEC;
+  const linesPerMinute = Math.round((60 / perLineSeconds) * 10) / 10;
   const explicit = extractExplicitLineRange(idea);
   if (explicit) {
     const target = Math.round((explicit.min + explicit.max) / 2);
     const charsPerLine = Math.round((speechSeconds / target - LINE_PAUSE_SEC - TTS_LINE_OVERHEAD_SEC) * cps);
     return {
       target, min: explicit.min, max: explicit.max, explicit: true, targetSeconds,
+      speechSeconds, reserveSeconds, perLineSeconds, linesPerMinute,
       charsPerLine: Math.max(35, Math.min(95, charsPerLine)),
       warning: charsPerLine > 95 ? 'explicit-count-too-few-for-duration' : charsPerLine < 35 ? 'explicit-count-too-many-for-duration' : null,
     };
   }
-  const perLine = lineChars / cps + TTS_LINE_OVERHEAD_SEC + LINE_PAUSE_SEC;
-  const target = Math.max(6, Math.round(speechSeconds / perLine));
+  const target = Math.max(6, Math.round(speechSeconds / perLineSeconds));
   return {
     target, min: Math.max(4, Math.ceil(target * 0.85)), max: Math.floor(target * 1.15),
-    explicit: false, targetSeconds, charsPerLine: lineChars, warning: null,
+    explicit: false, targetSeconds, speechSeconds, reserveSeconds,
+    perLineSeconds, linesPerMinute, charsPerLine: lineChars, warning: null,
   };
 }
 
@@ -822,7 +923,7 @@ export function normalizeOutline(raw, args = {}) {
   const idea = args.idea != null ? String(args.idea) : String(o.idea || '');
   const requiredScenes = detectRequiredScenes(idea);
   const genreHints = detectGenreHints(idea);
-  const lines = targetLineCount(minutes, idea, args.lang);
+  const lines = targetLineCount(minutes, idea, args.lang, { genre, model: args.model });
   const warnings = [];
   if (lines.warning) warnings.push(lines.warning);
   const characters = normalizeCharacters(o.characters, args.nChars);
@@ -874,13 +975,53 @@ export function normalizeOutline(raw, args = {}) {
 
 const isNarratorName = (speaker) => !speaker || /^(narrator|ন্যারেটর|বর্ণনাকারী|বর্ণনা)$/i.test(String(speaker).trim());
 
-// Dialogue-like = spoken TO someone, not told ABOUT events: quotes,
-// second-person address, questions/imperatives, vocatives. Pure
-// narration (time transitions, third-person description) stays narrator.
+// Word-boundary name mention (audit C6): raw substring matching put
+// মা on screen for আমার/মাছ/মামা/সময় and রাফি for রাফিক. A name counts
+// only at a word start (previous char is not a Bengali/Latin letter),
+// optionally carrying a Bangla case/particle suffix (মা → মাকে/মায়ের/
+// মার/মারা/মাদের, বাবা → বাবার), and must end at a word boundary.
+const BN_NAME_SUFFIX = '(?:দেরকে|দের|গুলো|গুলা|খানা|য়ের|কে|রা|র|টা|টি|ও|ই|তো|য়|তে)?';
+const escapeRegExp = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function mentionsName(text, name) {
+  const t = String(text || ''); const nm = String(name || '').trim();
+  if (!t || !nm) return false;
+  const re = new RegExp(`(?<![\\u0980-\\u09FFA-Za-z0-9])${escapeRegExp(nm)}${BN_NAME_SUFFIX}(?![\\u0980-\\u09FFA-Za-z0-9])`);
+  return re.test(t);
+}
+export function mentionedNames(text, names) {
+  return (names || []).filter((nm) => mentionsName(text, nm));
+}
+
+// Reported speech inside narration: আব্বা শুধু বললেন, "তুই খাইছস তো?"
+// তারপর চুপ করে গেলেন। — the quote is reported BY the narrator, so the
+// line must stay narrator (audit C13), not become a character speaking
+// the whole narration sentence in first person.
+const REPORTED_SPEECH = /(বললেন|বললো|বলল|বলেন|বলছিলেন|বলছিল|কইলেন|কইলো|কইল|জিজ্ঞেস করলেন|জিজ্ঞেস করল|জিজ্ঞাসা করলেন|শুধালেন|চিৎকার করে|ডেকে বলল|বলে উঠলেন|বলে উঠল|তারপর|এরপর|চুপ করে|said|asked|replied|whispered|shouted)/i;
+export function hasReportedSpeech(text) {
+  const t = String(text || '');
+  if (!/["“”]/.test(t)) return false;
+  const outside = t.replace(/"[^"]*"|“[^”]*”/g, ' ');
+  return REPORTED_SPEECH.test(outside);
+}
+export function quoteCoverage(text) {
+  const t = String(text || '').trim();
+  if (!t) return 0;
+  const quoted = [...t.matchAll(/"([^"]*)"|“([^”]*)”/g)]
+    .reduce((n, m) => n + spokenChars(m[1] || m[2] || ''), 0);
+  return quoted / Math.max(1, spokenChars(t));
+}
+
+// Dialogue-like = spoken TO someone, not told ABOUT events:
+// second-person address, questions/imperatives, vocatives, or a line
+// that IS a quote (quote covers most of the line with no narration
+// around it). Narration merely REPORTING a quote stays narrator.
 export function isDialogueLike(text, charNames = []) {
   const t = String(text || '').trim();
   if (!t) return false;
-  if (/["“”]/.test(t)) return true;
+  // Narration reporting a quote is narration, even though the quoted
+  // words contain তুই/? — those belong to the reported speaker.
+  if (hasReportedSpeech(t)) return false;
+  if (/["“”]/.test(t) && quoteCoverage(t) >= 0.6) return true;
   if (charNames.some((nm) => nm && (t.startsWith(`${nm},`) || t.startsWith(`${nm}，`) || t.includes(`ও ${nm}`) || t.includes(`${nm} শোনো`) || t.includes(`${nm} দেখো`)))) return true;
   if (/(তুমি|তুই|আপনি|তোমার|তোর|আপনার|তোমাকে|তোকে|আপনাকে)/.test(t) && /[?!।]$/.test(t)) return true;
   if (/^(শোনো|দেখো|এসো|আসো|যাও|দাও|বলো|বল|থামো|দাঁড়াও|চলো|খাও|নাও|করো|হও|আয়|দে|নে)\b/.test(t)) return true;
@@ -906,9 +1047,18 @@ export function reassignNarratorLines(scenes, characters, opts = {}) {
     const pool = castNames.length ? castNames : names;
     // Vocative: "রফিক, তুমি কোথায়?" is spoken BY someone else.
     const addressed = names.find((nm) => line.text.startsWith(`${nm},`) || line.text.includes(`ও ${nm}`));
-    const choices = addressed ? pool.filter((nm) => nm !== addressed) : pool;
-    const use = choices.length ? choices : pool;
-    const chosen = use[turn % use.length]; turn += 1;
+    if (addressed) {
+      const choices = pool.filter((nm) => nm !== addressed);
+      const use = choices.length ? choices : pool;
+      const chosen = use[turn % use.length]; turn += 1;
+      return chosen;
+    }
+    // Reassign by mention (audit C13): a line ABOUT মা goes to মা, not
+    // to whoever is next in rotation. First mentioned cast member
+    // wins; rotation is only the fallback when nobody is mentioned.
+    const mentioned = mentionedNames(line.text, names);
+    if (mentioned.length) return mentioned[0];
+    const chosen = pool[turn % pool.length]; turn += 1;
     return chosen;
   };
   for (const scene of scenes) {
@@ -928,7 +1078,9 @@ export function reassignNarratorLines(scenes, characters, opts = {}) {
       for (const line of scene.lines || []) {
         seen += 1;
         if (narrator / total <= 0.5) break;
-        if (!isNarratorName(line.speaker) || seen === 1 || isNarrationLike(line.text)) continue;
+        // Reported speech (narration quoting someone) is narration,
+        // never force-reassigned into a character's mouth (C13).
+        if (!isNarratorName(line.speaker) || seen === 1 || isNarrationLike(line.text) || hasReportedSpeech(line.text)) continue;
         line.speaker = pickSpeaker(scene, line); narrator -= 1;
       }
     }
@@ -995,13 +1147,13 @@ export const GENRE_BG_POOLS = {
   love: ['yard', 'living', 'rooftop', 'pond', 'road'],
   comedy: ['haat', 'market', 'road', 'yard', 'shop'],
   moral: ['yard', 'field', 'pond', 'road', 'rooftop'],
-  islamic: ['road', 'shop', 'yard', 'market'],
+  islamic: ['living', 'road', 'shop', 'yard', 'market', 'hut'],
   motivation: ['road', 'hut', 'market', 'shop', 'yard'],
   horror: ['road', 'hut', 'yard', 'pond', 'field'],
   mystery: ['shop', 'market', 'road', 'yard'],
   business: ['market', 'shop', 'road', 'yard'],
   finance: ['living', 'market', 'rooftop', 'shop'],
-  explainer: ['field', 'pond', 'road', 'rooftop', 'yard'],
+  explainer: ['living', 'rooftop', 'yard', 'road', 'field', 'pond'],
   history: ['yard', 'road', 'field'],
 };
 const LOCATION_KEYWORDS = [
@@ -1042,13 +1194,107 @@ export function rotatedBg(genre, model, prevBg, beat) {
 }
 const STAGE_POSES = ['talk', 'point', 'idle', 'think', 'wave', 'hips', 'arms', 'shrug'];
 const STAGE_CAMS = ['auto', 'calm', 'speaker', 'zoomIn', 'panLR', 'static', 'zoomOut', 'panRL'];
+
+// Emotion → face (audit C3: per-line emotion used to reach only the
+// TTS style, so a crying line could wear a happy face). English
+// emotion field first (that is what the AI writes), then Bangla text
+// keywords (the KEY_EXPR map the script path already used, expanded).
+const EMOTION_EXPR = [
+  [/cry|crying|tear|sob|weep/i, 'cry'],
+  [/laugh|giggl|hilarious/i, 'laugh'],
+  [/angry|anger|furious|shout|yell|scold/i, 'angry'],
+  [/scared|afraid|fear|terrified|horror|panic/i, 'scared'],
+  [/surpris|shock|amazed|astonish/i, 'surprised'],
+  [/worried|anxious|nervous|tense|concern/i, 'worried'],
+  [/sad|sorrow|grief|heartbroken|emotional|voice breaking/i, 'sad'],
+  [/happy|joy|cheerful|delighted|proud|relieved/i, 'happy'],
+  [/thinking|thoughtful|ponder|confused/i, 'thinking'],
+  [/sleepy|tired|yawn|drowsy/i, 'sleepy'],
+  [/creepy|sinister|eerie/i, 'creepy'],
+];
+const TEXT_EXPR = [
+  [/কান্দ|কাঁদ|চোখে পানি|কান্না/, 'cry'],
+  [/হাহা|হাসতে হাসতে|অট্টহাসি/, 'laugh'],
+  [/ভৌতিক হাসি|অদ্ভুত হাসি/, 'creepy'],
+  [/রাগ|চিল্লা|ধমক|ঝগড়া/, 'angry'],
+  [/ভয়|আতঙ্ক|কাঁপছ|কাঁপতে/, 'scared'],
+  [/অবাক|চমকে|হতবাক/, 'surprised'],
+  [/দুঃখ|কষ্ট|মন খারাপ|ভেঙে পড়/, 'sad'],
+  [/হাস|খুশি|আনন্দ|মজা/, 'happy'],
+  [/ভাবছ|ভাবতে|মনে মনে ভাব/, 'thinking'],
+  [/ঘুম|হাই তুল|ক্লান্ত/, 'sleepy'],
+  [/চিন্তা|দুশ্চিন্তা/, 'worried'],
+];
+export function emotionToExpr(emotion, text) {
+  const e = String(emotion || '');
+  for (const [re, expr] of EMOTION_EXPR) if (re.test(e)) return expr;
+  const t = String(text || '');
+  for (const [re, expr] of TEXT_EXPR) if (re.test(t)) return expr;
+  return null;
+}
+
+// Action/emotion → pose for the speaker of a beat (audit C3: pose was
+// pure beat rotation — every 3rd line pointed at nothing, listeners
+// shrugged through death scenes). Explicit action in the text wins,
+// then the emotion, then the caller's rotation fallback.
+const TEXT_POSE = [
+  [/নামাজ|দোয়া|মোনাজাত|প্রার্থনা/, 'pray'],
+  [/ফোনে|ফোন কর|কল দি|মোবাইলে কথা/, 'phone'],
+  [/দৌড়|ছুট|পালা/, 'run'],
+  [/কান্দ|কাঁদ|চোখ মুছ/, 'cry'],
+  [/শুয়ে|শুইয়া|ঘুমাইতে|ঘুমাতে গেল/, 'lie'],
+  [/বসে|বইসা|বসিয়া/, 'sit'],
+  [/ছাতা/, 'umbrella'],
+  [/ব্যাগ কাঁধে|ব্যাগ নিয়ে|ব্যাগ লইয়া/, 'bag'],
+  [/হাত নাড়|হাত নেড়ে|বিদায় জানা/, 'wave'],
+  [/ইশারা|দেখিয়ে|দেখাইয়া|আঙুল তুল/, 'point'],
+  [/কোমরে হাত|কোমর বাঁধ/, 'hips'],
+  [/হাত তুল|দুই হাত/, 'handsUp'],
+  [/জানি না|কী জানি|কে জানে/, 'shrug'],
+  [/ভাবছ|ভাবতে|চিন্তা কর/, 'think'],
+];
+const EMOTION_POSE = [
+  [/cry|crying|sob/i, 'cry'],
+  [/angry|shout|scold/i, 'hips'],
+  [/scared|terrified|panic/i, 'handsUp'],
+  [/thinking|ponder/i, 'think'],
+  [/laugh|joy/i, 'handsUp'],
+];
+export function lineActionPose(emotion, text) {
+  const t = String(text || '');
+  for (const [re, pose] of TEXT_POSE) if (re.test(t) && POSES.includes(pose)) return pose;
+  const e = String(emotion || '');
+  for (const [re, pose] of EMOTION_POSE) if (re.test(e) && POSES.includes(pose)) return pose;
+  return null;
+}
+
+// Light for one beat (audit C5): lantern/flashback are tested BEFORE
+// night/evening, so "রাতে হারিকেন জ্বালিয়ে…" is lantern and
+// "ছোটবেলার সেই সন্ধ্যা…" is flashback. With no keyword the beat
+// inherits the scene's light (previous beat of the same AI scene),
+// never flipping evening→day mid-dialogue.
+export function inferSceneLight(text, inheritedLight, model) {
+  const t = String(text || '');
+  if (/ছোটবেলা|ছোটবেলার|নব্বই|পুরনো দিন|সেই দিনগুলো|flashback/i.test(t)) return 'flashback';
+  if (/হারিকেন|কুপি|লন্ঠন|লণ্ঠন|lantern|hurricane lamp/i.test(t)) return 'lantern';
+  if (/মাঝরাত|রাত|রাইত|midnight|night/i.test(t)) return model === 'horror' ? 'horror' : 'night';
+  if (/সন্ধ্যা|বিকাল|বিকেল|evening|sunset/i.test(t)) return 'evening';
+  if (inheritedLight) return inheritedLight;
+  return model === 'horror' ? 'horror' : 'day';
+}
 export function stagePartScenes(scenes, characters, opts = {}) {
   const names = (characters || []).map((c) => c.name).filter(Boolean);
   const genre = opts.genre || 'family'; const model = opts.model || (GENRES[genre] && GENRES[genre].model) || 'family';
   const village = model === 'village'; const cap = village ? 2 : 3;
   const out = []; let beat = 0; let prevBg = ''; let run = 0; let prevSpeakers = [];
   for (const scene of scenes || []) {
-    if (!scene || scene.type === 'chat' || scene.type === 'info') { out.push(scene); continue; }
+    if (!scene || scene.type === 'chat' || scene.type === 'info') {
+      out.push(scene);
+      // C15: bg-run / listener state must not leak across an info or
+      // chat screen into the next story beat.
+      run = 0; prevSpeakers = [];
+      continue;
+    }
     const lines = (scene.lines || []).filter((l) => l && String(l.text || '').trim());
     if (!lines.length) { out.push(scene); continue; }
     // Split into beats: a new beat when the place keyword changes or
@@ -1061,17 +1307,24 @@ export function stagePartScenes(scenes, characters, opts = {}) {
       cur.push(l);
     });
     if (cur.length) beats.push(cur);
+    // Light/particles of THIS AI scene, inherited across its beats
+    // (C5: an evening conversation split into beats stays evening).
+    let sceneLight = scene.light || null;
+    let sceneParticles = scene.particles;
     for (let bi = 0; bi < beats.length; bi += 1) { const beatLines = beats[bi];
       const text = beatLines.map((l) => l.text).join(' ');
       const explicit = inferSceneBg(text);
       let bg = explicit || (bi === 0 && BGS[scene.bg] ? scene.bg : prevBg || genreBgPool(genre, model)[0] || 'yard');
-      // No place cue and the same bg would run a 3rd beat: move the
-      // story to the next pool place (time/place passes in narration).
-      if (!explicit && bg === prevBg && run >= 2) bg = rotatedBg(genre, model, prevBg, beat);
-      if (!explicit && bi > 0 && bg === prevBg && run >= 1 && beatLines.every((l) => isNarratorName(l.speaker))) bg = rotatedBg(genre, model, prevBg, beat);
+      // C15: pool rotation only moves NARRATION beats (time/place
+      // passing). A dialogue beat never rotates — three beats of one
+      // home conversation stay in the same place.
+      const narrationBeat = beatLines.every((l) => isNarratorName(l.speaker));
+      if (!explicit && narrationBeat && bg === prevBg && run >= 2) bg = rotatedBg(genre, model, prevBg, beat);
+      if (!explicit && narrationBeat && bi > 0 && bg === prevBg && run >= 1) bg = rotatedBg(genre, model, prevBg, beat);
       run = bg === prevBg ? run + 1 : 1; prevBg = bg;
       const speakers = [...new Set(beatLines.map((l) => l.speaker).filter((sp) => names.includes(sp)))];
-      const mentioned = names.filter((nm) => !speakers.includes(nm) && text.includes(nm));
+      // C6: word-boundary mention — মা is not mentioned by আমার/মাছ/মামা.
+      const mentioned = names.filter((nm) => !speakers.includes(nm) && mentionsName(text, nm));
       let present = [...speakers, ...mentioned];
       // Dialogue reply: the previous speaker listens (2-shot), nobody
       // else from the full cast stands in frame.
@@ -1087,23 +1340,42 @@ export function stagePartScenes(scenes, characters, opts = {}) {
       const cast = [];
       for (let ci = 0; ci < present.length; ci += 1) {
         const nm = present[ci]; const o = orig.get(nm) || {}; const speaking = speakers.includes(nm);
+        // C3: face/pose follow THIS beat's line. The speaker's own
+        // line emotion/text decides; a listener reacts to the beat
+        // (worried under shouting/crying) instead of rotating
+        // shrug/think through a death scene. The AI scene-level
+        // expr/pose is only the fallback when the line gives no
+        // signal, and its pose only on the scene's first beat.
+        const ownLines = beatLines.filter((l) => l.speaker === nm);
+        const signalLines = ownLines.length ? ownLines : beatLines;
+        let expr = null; let pose = null;
+        for (const l of signalLines) {
+          expr = expr || emotionToExpr(l.emotion, l.text);
+          pose = pose || lineActionPose(l.emotion, l.text);
+        }
+        if (!speaking && (expr === 'angry' || expr === 'cry' || expr === 'scared')) {
+          expr = 'worried'; pose = null;
+        }
+        if (!expr) expr = ['neutral', 'happy', 'laugh', 'sad', 'cry', 'angry', 'surprised', 'scared', 'worried', 'thinking', 'sleepy', 'creepy'].includes(o.expr) ? o.expr : 'neutral';
+        if (!pose) {
+          pose = speaking
+            ? (bi === 0 && POSES.includes(o.pose) && o.pose !== 'idle' ? o.pose : STAGE_POSES[(beat + ci) % 3])
+            : (bi === 0 && POSES.includes(o.pose) ? o.pose : (expr === 'sad' || expr === 'cry' || expr === 'worried' ? 'arms' : STAGE_POSES[2 + ((beat + ci) % 4)]));
+        }
         cast.push({
-          name: nm,
-          expr: ['neutral', 'happy', 'laugh', 'sad', 'cry', 'angry', 'surprised', 'scared', 'worried', 'thinking', 'sleepy', 'creepy'].includes(o.expr) ? o.expr : 'neutral',
-          pose: speaking ? (POSES.includes(o.pose) && o.pose !== 'idle' ? o.pose : STAGE_POSES[(beat + ci) % 3]) : (POSES.includes(o.pose) ? o.pose : STAGE_POSES[2 + ((beat + ci) % 4)]),
+          name: nm, expr, pose,
           enter: ci > 0 && !prevSpeakers.includes(nm) && beat > 0 ? (ci % 2 ? 'right' : 'left') : 'none',
         });
       }
-      const light = /মাঝরাত|রাত|রাইত|midnight|night/i.test(text) ? (model === 'horror' ? 'horror' : 'night')
-        : /সন্ধ্যা|বিকাল|বিকেল|evening|sunset/i.test(text) ? 'evening'
-          : /হারিকেন|কুপি|লন্ঠন|lantern/i.test(text) ? 'lantern'
-            : /ছোটবেলা|নব্বই|flashback/i.test(text) ? 'flashback'
-              : (bi === 0 && scene.light) || (model === 'horror' ? 'horror' : 'day');
+      const light = inferSceneLight(text, sceneLight, model);
+      sceneLight = light;
+      const particles = /বৃষ্টি|rain/i.test(text) ? 'rain' : /কুয়াশা|fog/i.test(text) ? 'fog' : sceneParticles;
+      sceneParticles = particles;
       out.push({
         ...scene, bg, light, cast, lines: beatLines,
         cam: speakers.length === 1 && beat % 3 === 1 ? 'speaker' : STAGE_CAMS[beat % STAGE_CAMS.length],
         trans: village ? 'cut' : (beat > 0 && run === 1 ? 'fade' : 'cut'),
-        particles: /বৃষ্টি|rain/i.test(text) ? 'rain' : /কুয়াশা|fog/i.test(text) ? 'fog' : (bi === 0 ? scene.particles : undefined),
+        particles,
         sfx: bi === 0 ? scene.sfx : 'none',
       });
       prevSpeakers = speakers.length ? speakers : prevSpeakers;
@@ -1255,6 +1527,84 @@ export function trimPartLines(scenes, maxLines) {
   return scenes.filter((s) => (s.lines || []).length || s.type === 'chat' || s.type === 'info');
 }
 
+// Trim an over-long part to a SECONDS budget (audit C1: repair used
+// to count lines only, so 23 long lines could land at 235s for a
+// 180s target with no repair). Middle narrator lines go first, then
+// the longest lines; hook and ending are never removed. Info/chat
+// scenes keep their floor time in the estimate, so they are only
+// dropped when nothing else can go.
+export function trimPartToSeconds(scenes, maxSeconds) {
+  const list = Array.isArray(scenes) ? scenes : [];
+  if (!(maxSeconds > 0) || estimatePartSeconds(list) <= maxSeconds) return list;
+  const flat = [];
+  list.forEach((scene) => (scene.lines || []).forEach((line) => flat.push({ scene, line })));
+  const removable = flat.slice(1, -1).sort((a, b) => {
+    const an = isNarratorName(a.line.speaker) ? 0 : 1; const bn = isNarratorName(b.line.speaker) ? 0 : 1;
+    const aInfo = a.scene.type === 'info' || a.scene.type === 'chat' ? 1 : 0;
+    const bInfo = b.scene.type === 'info' || b.scene.type === 'chat' ? 1 : 0;
+    return aInfo - bInfo || an - bn || estimateLineSeconds(b.line.text) - estimateLineSeconds(a.line.text);
+  });
+  const drop = new Set();
+  const kept = () => list
+    .map((scene) => ({ ...scene, lines: (scene.lines || []).filter((l) => !drop.has(l)) }))
+    .filter((s) => (s.lines || []).length || s.type === 'chat' || s.type === 'info');
+  for (const item of removable) {
+    if (estimatePartSeconds(kept()) <= maxSeconds) break;
+    drop.add(item.line);
+  }
+  return kept();
+}
+
+// Signed info-number parse (audit C9): "-৪০০" is minus 400, never
+// 400. Handles Bangla digits, unicode minus, thousands separators
+// and a malformed second decimal point ("১.৫.২" → 1.52, not NaN→0).
+// Exported for the renderer, which must use this instead of
+// replace(/[^\d.]/g,'') (that strip is what ate the minus sign).
+export function parseInfoNumber(raw) {
+  let s = bnDigitsToAscii(String(raw == null ? '' : raw))
+    .replace(/[−–—]/g, '-')
+    .replace(/,/g, '');
+  const m = s.match(/-?\d+(?:\.\d+)?(?:\.\d+)*/);
+  if (!m) return null;
+  s = m[0];
+  const parts = s.split('.');
+  const value = parts.length > 1 ? Number(`${parts[0]}.${parts.slice(1).join('')}`) : Number(s);
+  return Number.isFinite(value) ? value : null;
+}
+
+// Grapheme-safe truncation: never slices inside a Bangla conjunct
+// (ক্ষ/ত্র) or after a virama, and always marks the cut with …
+// instead of silently dropping the tail (audit C9/C14).
+export function truncateGraphemes(text, max) {
+  const s = String(text || '');
+  const limit = Math.max(1, Math.round(max) || 1);
+  let parts;
+  try {
+    parts = [...new Intl.Segmenter('bn', { granularity: 'grapheme' }).segment(s)].map((x) => x.segment);
+  } catch { parts = [...s]; }
+  if (parts.length <= limit) return s;
+  return `${parts.slice(0, limit).join('').trimEnd()}…`;
+}
+
+// Info-screen shape repair (audit C9/C21): layout whitelist, line
+// cap per layout (10 icon lines crushed a 9:16 screen), unicode
+// minus normalised so a negative value survives to the renderer,
+// over-long labels ellipsised grapheme-safely instead of cut
+// mid-word at render time.
+export const INFO_LAYOUTS = ['icons', 'bullets', 'counter', 'compare', 'table'];
+export const INFO_LINE_CAPS = { icons: 6, bullets: 6, table: 6, compare: 4, counter: 3 };
+export function normalizeInfo(info) {
+  const raw = info && typeof info === 'object' ? info : {};
+  const layout = INFO_LAYOUTS.includes(raw.layout) ? raw.layout : 'icons';
+  const cap = INFO_LINE_CAPS[layout] || 6;
+  const lines = (Array.isArray(raw.lines) ? raw.lines : [raw.lines])
+    .map((x) => sanitizeBanglaText(x).replace(/−/g, '-'))
+    .filter(Boolean)
+    .slice(0, cap)
+    .map((line) => line.split('|').map((seg) => truncateGraphemes(seg.trim(), 60)).join('|'));
+  return { ...raw, layout, title: truncateGraphemes(sanitizeBanglaText(raw.title || ''), 60), lines };
+}
+
 export function normalizePart(raw, ctx = {}) {
   const outline = ctx.outline || {};
   const characters = outline.characters || ctx.characters || [];
@@ -1293,18 +1643,15 @@ export function normalizePart(raw, ctx = {}) {
         ...scene.chat,
         title: sanitizeBanglaText(scene.chat.title || ''),
         members: sanitizeBanglaText(scene.chat.members || ''),
+        // Cap here (not silently at ingest) so the reading floor and
+        // the rendered chat always agree on the message count.
         messages: (Array.isArray(scene.chat.messages) ? scene.chat.messages : [])
           .filter((m) => m && String(m.text || '').trim())
-          .map((m) => ({ ...m, name: sanitizeBanglaText(m.name || 'আমি'), text: sanitizeBanglaText(m.text) })),
+          .slice(0, 5)
+          .map((m) => ({ ...m, name: sanitizeBanglaText(m.name || 'আমি'), text: truncateGraphemes(sanitizeBanglaText(m.text), 120) })),
       };
     }
-    if (type === 'info' && scene.info) {
-      out.info = {
-        ...scene.info,
-        title: sanitizeBanglaText(scene.info.title || ''),
-        lines: (Array.isArray(scene.info.lines) ? scene.info.lines : [scene.info.lines]).map((x) => sanitizeBanglaText(x)).filter(Boolean),
-      };
-    }
+    if (type === 'info' && scene.info) out.info = normalizeInfo(scene.info);
     return out;
   }).filter((s) => s.lines.length || s.type === 'chat' || s.type === 'info');
 
@@ -1332,11 +1679,16 @@ export function normalizePart(raw, ctx = {}) {
   ensureRequiredScenes(scenes, requiredBgs);
 
   const lineCount = countDialogueLines(scenes);
-  const estimatedSeconds = estimateDurationSeconds(partLineTexts(scenes));
+  // C1/C17: estimatedSeconds is the finished-video estimate for this
+  // part INCLUDING info/chat floors; spokenSeconds is narration only.
+  const estimatedSeconds = estimatePartSeconds(scenes);
+  const spokenSeconds = estimateDurationSeconds(partLineTexts(scenes));
   const target = ctx.targetLines || null;
   const warnings = [];
   if (target && lineCount < target.min) warnings.push('too-few-lines');
   if (target && lineCount > target.max) warnings.push('too-many-lines');
+  if (target && target.minSeconds && estimatedSeconds < target.minSeconds) warnings.push('too-short-seconds');
+  if (target && target.maxSeconds && estimatedSeconds > target.maxSeconds) warnings.push('too-long-seconds');
   const narratorLines = scenes.reduce((n, s) => n + s.lines.filter((l) => isNarratorName(l.speaker)).length, 0);
   return {
     ...(raw && !Array.isArray(raw) ? raw : {}),
@@ -1344,7 +1696,7 @@ export function normalizePart(raw, ctx = {}) {
     genre: ctx.genre || outline.genre || 'family',
     genreBn: GENRES[ctx.genre || outline.genre] ? GENRES[ctx.genre || outline.genre].bn : undefined,
     requiredBgs,
-    _qa: { lineCount, narratorLines, estimatedSeconds, targetLines: target, warnings, duplicatesRemoved: deduped.removed.length, duplicateLines: deduped.removed.map((r) => r.text) },
+    _qa: { lineCount, narratorLines, estimatedSeconds, spokenSeconds, targetLines: target, warnings, duplicatesRemoved: deduped.removed.length, duplicateLines: deduped.removed.map((r) => r.text) },
   };
 }
 
@@ -1358,7 +1710,7 @@ const jsonScriptRule = (lang) => (lang === 'en'
 export function outlinePrompt({ idea, genre, minutes, lang, nChars, model, episode }) {
   const autoGenre = genre === 'auto'; const autoMinutes = minutes === 'auto'; const autoChars = nChars === 'auto';
   const g = GENRES[genre] || GENRES.family;
-  const target = targetLineCount(autoMinutes ? 3 : minutes, idea, lang);
+  const target = targetLineCount(autoMinutes ? 3 : minutes, idea, lang, { genre, model });
   const parts = Math.max(1, Math.ceil(target.target / 22));
   const en = lang === 'en';
   const charUnit = en ? 'English characters' : 'Bangla characters';
@@ -1367,7 +1719,7 @@ export function outlinePrompt({ idea, genre, minutes, lang, nChars, model, episo
   const hints = detectGenreHints(idea);
   const exactChars = Math.max(1, Math.min(6, Math.round(nChars) || 3));
   const genreLine = autoGenre ? `GENRE: AUTO — choose the single best genre for the idea from: ${Object.keys(GENRES).filter((k) => k !== 'village').join(', ')}. Return it as "genre" in the JSON. The whole story, tone and ending must match the genre you choose.` : `GENRE (mandatory): "${genre || 'family'}" — ${g.bn}: ${g.hint}. The whole story, tone and ending must match this genre.`;
-  const lengthLine = autoMinutes ? `Target length: AUTO — choose 1, 2, 3 or 5 minutes to fit the idea (short simple idea = 1-2, rich emotional story = 3-5) and return it as "minutes" in the JSON. Plan about 10 spoken lines per chosen minute (aim ${target.target} lines for 3 minutes), each line about ${target.charsPerLine} ${charUnit}, split into exactly ${parts} part(s) for a 3-minute plan (fewer parts if you choose shorter).` : `Target length: ${minutes} minutes of finished video = EXACTLY ${target.min}-${target.max} spoken lines in total (aim ${target.target}), each line about ${target.charsPerLine} ${charUnit}, split into exactly ${parts} part(s). Fewer lines makes the video too short — count them.`;
+  const lengthLine = autoMinutes ? `Target length: AUTO — choose 1, 2, 3 or 5 minutes to fit the idea (short simple idea = 1-2, rich emotional story = 3-5) and return it as "minutes" in the JSON. Plan about ${Math.round(target.linesPerMinute)} spoken lines per chosen minute (aim ${target.target} lines for 3 minutes), each line about ${target.charsPerLine} ${charUnit}. Split into parts by length: 1 minute = 1 part, 2-3 minutes = ${parts} part(s), 5 minutes = 3 parts.` : `Target length: ${minutes} minutes of finished video = EXACTLY ${target.min}-${target.max} spoken lines in total (aim ${target.target}), each line about ${target.charsPerLine} ${charUnit}, split into exactly ${parts} part(s). Fewer lines makes the video too short — count them.`;
   const charsLine = autoChars ? 'CHARACTERS: AUTO — choose 2-5 recurring characters to fit the idea (only people the story truly needs), plus a narrator.' : `CHARACTERS: exactly ${exactChars} recurring characters (not fewer, not more), plus a narrator.`;
   const villageRules = vil ? `
 ${VILLAGE_FORMULA}
@@ -1408,22 +1760,39 @@ export async function aiOutline(args, onNote) {
 export function partTargetLines({ outline, index, linesPerPart, minutes, idea }) {
   const total = outline && outline.targetLines;
   const partCount = (outline && outline.parts && outline.parts.length) || 1;
+  // Seconds share for this part (audit C1): the part's slice of the
+  // whole speech budget, so aiPart can repair on estimated seconds
+  // (line length), not line count alone. ±15% matches the count band.
+  const withSeconds = (obj, speechSeconds, perLineHint) => {
+    const perLineSeconds = perLineHint
+      || (obj.charsPerLine / BANGLA_CHARS_PER_SEC + TTS_LINE_OVERHEAD_SEC + SCENE_HOLD_SEC);
+    const targetSeconds = speechSeconds
+      ? Math.round((speechSeconds / partCount) * 10) / 10
+      : Math.round(obj.target * perLineSeconds * 10) / 10;
+    return {
+      ...obj, perLineSeconds,
+      targetSeconds,
+      minSeconds: Math.round(targetSeconds * 0.85 * 10) / 10,
+      maxSeconds: Math.round(targetSeconds * 1.15 * 10) / 10,
+    };
+  };
   if (total && total.target) {
     const base = Math.floor(total.target / partCount);
     const target = base + (index < total.target % partCount ? 1 : 0);
     const ratioMin = total.min / total.target; const ratioMax = total.max / total.target;
-    return {
+    return withSeconds({
       target, min: Math.max(3, Math.ceil(target * ratioMin)), max: Math.max(target, Math.floor(target * ratioMax)),
       charsPerLine: total.charsPerLine || TARGET_CHARS_PER_LINE, explicit: !!total.explicit,
-    };
+    }, total.speechSeconds, total.perLineSeconds);
   }
   if (minutes) {
-    const t = targetLineCount(minutes, idea || (outline && outline.idea), outline && outline.lang);
+    const t = targetLineCount(minutes, idea || (outline && outline.idea), outline && outline.lang,
+      { genre: outline && outline.genre, model: outline && outline.model });
     const target = Math.max(3, Math.round(t.target / partCount));
-    return { target, min: Math.ceil(target * 0.85), max: Math.floor(target * 1.15), charsPerLine: t.charsPerLine, explicit: t.explicit };
+    return withSeconds({ target, min: Math.ceil(target * 0.85), max: Math.max(target, Math.floor(target * 1.15)), charsPerLine: t.charsPerLine, explicit: t.explicit }, t.speechSeconds, t.perLineSeconds);
   }
   const target = Math.max(3, Math.round(linesPerPart) || 22);
-  return { target, min: Math.ceil(target * 0.85), max: Math.max(target, Math.floor(target * 1.15)), charsPerLine: TARGET_CHARS_PER_LINE, explicit: false };
+  return withSeconds({ target, min: Math.ceil(target * 0.85), max: Math.max(target, Math.floor(target * 1.15)), charsPerLine: TARGET_CHARS_PER_LINE, explicit: false }, null);
 }
 
 export function partPrompt({ outline, index, genre, lang, linesPerPart, prevTail, model, episode, minutes, idea }) {
@@ -1445,8 +1814,8 @@ Episode ${ep}: ${index === 0 ? 'open with the hook moment, then step back into t
   const chatSchema = vil ? `,
 {"type":"chat","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","chat":{"kind":"group|single","title":"group or person name","members":"৪ জন সদস্য or অনলাইন","messages":[{"name":"sender name or আমি","text":"short message","mine":true|false}]},"cast":[{"name":"character name","expr":"sad","pose":"phone"}],"lines":[{"speaker":"narrator","text":"one emotional narration line about these messages","emotion":"sad and slow"}]}` : '';
   const lineRule = vil
-    ? `EXACTLY ${target.min}-${target.max} lines in this part (aim ${target.target}) — count every line before answering; fewer lines makes the video too short. Each line is ONE short spoken sentence of about ${target.charsPerLine} ${charUnit}, all narration by the single narrator${en ? ' in English first person' : ''}.`
-    : `EXACTLY ${target.min}-${target.max} lines in this part (aim ${target.target}) — count every line before answering; fewer lines makes the video too short. Each line is about ${target.charsPerLine} ${charUnit} (one sentence, or two short ones).
+    ? `EXACTLY ${target.min}-${target.max} lines in this part (aim ${target.target}) — count every line before answering; this part must play about ${Math.round(target.targetSeconds)} seconds, so short lines need MORE lines and long lines need fewer. Each line is ONE short spoken sentence of about ${target.charsPerLine} ${charUnit}, all narration by the single narrator${en ? ' in English first person' : ''}.`
+    : `EXACTLY ${target.min}-${target.max} lines in this part (aim ${target.target}) — count every line before answering; this part must play about ${Math.round(target.targetSeconds)} seconds, so short lines need MORE lines and long lines need fewer. Each line is about ${target.charsPerLine} ${charUnit} (one sentence, or two short ones).
 SPEAKERS (mandatory): at most 30% of lines may have speaker "narrator" (only scene-setting narration). Every character (${names}) must speak their own dialogue; anything spoken TO another person, a question, an order or a quote MUST use that character's exact name as speaker, never "narrator". Do not invent new characters.`;
   const requiredRule = requiredBgs.length
     ? `\nREQUIRED SCENES in this part (mandatory): at least one scene with each of these bg values — ${requiredBgs.map((bg) => `"${bg}" (${BGS[bg]})`).join(', ')}. The action must really happen there.`
@@ -1480,11 +1849,22 @@ export async function aiPart(args, onNote) {
   const ctx = { ...args, targetLines: target };
   const raw = await ask(partPrompt(args), 7000, onNote, partShapeProblem, args.signal);
   let part = normalizePart(raw, ctx);
-  // Duration post-check: far too few lines -> ONE continuation request
-  // for the missing lines only; far too many -> trim the middle.
-  if (part._qa.lineCount < Math.ceil(target.min * 0.8)
-    || (part._qa.duplicatesRemoved > 0 && part._qa.lineCount < target.min)) {
-    const need = target.target - part._qa.lineCount;
+  // Duration post-check on ESTIMATED SECONDS (audit C1), not line
+  // count alone: 23 short lines can finish at 71% of target and 23
+  // long lines at 131% with the count perfectly in range. Too short
+  // -> ONE continuation request sized by the seconds deficit; too
+  // long -> trim middle lines until the seconds fit.
+  const tooShort = part._qa.estimatedSeconds < target.minSeconds * 0.92
+    || part._qa.lineCount < Math.ceil(target.min * 0.8)
+    || (part._qa.duplicatesRemoved > 0 && part._qa.lineCount < target.min);
+  if (tooShort) {
+    const secondsDeficit = Math.max(0, target.targetSeconds - part._qa.estimatedSeconds);
+    let need = Math.max(
+      target.target - part._qa.lineCount,
+      Math.ceil(secondsDeficit / Math.max(1, target.perLineSeconds)),
+      2,
+    );
+    if (target.explicit) need = Math.min(need, Math.max(1, target.max - part._qa.lineCount));
     const tail = partLineTexts(part.scenes).slice(-1)[0] || args.prevTail || '';
     const names = (args.outline.characters || []).map((c) => c.name).join(', ');
     const vil = isVillage(args.genre || args.outline.genre, args.model || args.outline.model);
@@ -1504,11 +1884,15 @@ Return ONLY JSON: {"scenes":[{"type":"story","bg":"one of: ${BG_IDS}","light":"d
       part._qa.warnings.push('continuation-failed');
     }
   }
-  if (part._qa.lineCount > Math.max(target.max + 4, Math.round(target.max * 1.3))) {
+  const tooLong = part._qa.lineCount > Math.max(target.max + 4, Math.round(target.max * 1.3))
+    || (!target.explicit && part._qa.estimatedSeconds > target.maxSeconds * 1.08);
+  if (tooLong) {
     part.scenes = trimPartLines(part.scenes, target.max);
+    if (!target.explicit) part.scenes = trimPartToSeconds(part.scenes, target.maxSeconds);
     part._qa.lineCount = countDialogueLines(part.scenes);
     part._qa.narratorLines = part.scenes.reduce((n, s) => n + s.lines.filter((l) => isNarratorName(l.speaker)).length, 0);
-    part._qa.estimatedSeconds = estimateDurationSeconds(partLineTexts(part.scenes));
+    part._qa.estimatedSeconds = estimatePartSeconds(part.scenes);
+    part._qa.spokenSeconds = estimateDurationSeconds(partLineTexts(part.scenes));
     part._qa.trimmed = true;
   }
   return part;
@@ -1632,8 +2016,86 @@ const ttsEngine = createTtsEngine({
   callDirectAzure: callDirectAzureTts,
   resolveVoice: resolveVoiceForProvider,
 });
+// B-01: EVERY character voice is provider-pinned, not just the
+// village narrator. tts() used to rotate earliest-ready across
+// Gemini+Azure, so one family/horror character alternated between
+// two different people line by line. Now the first provider that
+// successfully voices a given voice name is pinned for that voice;
+// later lines try the pinned provider first and only switch
+// (re-pinning + noting it) when that provider is fully exhausted.
+// A new voice also prefers the episode's established provider, so
+// the whole cast normally stays on one provider. Pinning is keyed
+// by voice name: two characters deliberately given the same voice
+// are the same person and share the pin.
+const voicePins = new Map(); // voice name -> providerId
+const voicePinLocks = new Map(); // voice name -> promise establishing the pin
+let preferredProvider = null; // episode-level provider preference
+export function voicePinFor(voice) { return voicePins.get(voice) || null; }
+export function resetVoicePins() { voicePins.clear(); preferredProvider = null; }
+// Backwards-compatible narrator names (cartoon.js imports these).
+export function narratorPinFor(voice) { return voicePinFor(voice); }
+export function resetNarratorPins() { resetVoicePins(); }
+
 export function tts(text, voice, style, signal, onNote) {
-  return ttsEngine.tts(text, voice, style, signal, onNote);
+  return ttsPinnedVoice(text, voice, style, signal, onNote);
+}
+export function ttsPinnedNarrator(text, voice, style, signal, onNote) {
+  return ttsPinnedVoice(text, voice, style, signal, onNote);
+}
+
+export async function ttsPinnedVoice(text, voice, style, signal, onNote) {
+  const available = [...new Set(voiceKeys().map((e) => e.providerId || 'gemini'))];
+  if (available.length <= 1 || !voice) {
+    // Single provider: no alternation possible. Azure still gets the
+    // per-character prosody variant (B-01 distinctness).
+    const only = available[0];
+    const styled = only === 'azure' ? azureStyleForVoice(voice, style) : style;
+    return ttsEngine.tts(text, voice, styled, signal, onNote);
+  }
+  // Batch concurrency 2: the first two lines of a voice must not both
+  // start unpinned and land on different providers (audit-2 #9).
+  // While one line establishes the pin, others wait for it, then use
+  // the pinned order. If establishment fails, a waiter retries.
+  if (!voicePins.has(voice) && voicePinLocks.has(voice)) {
+    try { await voicePinLocks.get(voice); } catch { /* establisher failed; fall through */ }
+    if (signal && signal.aborted) { const e = new Error('Aborted'); e.name = 'AbortError'; e.code = 'ABORTED'; throw e; }
+    return ttsPinnedVoice(text, voice, style, signal, onNote);
+  }
+  const establishing = !voicePins.has(voice);
+  let releaseLock = null;
+  if (establishing) {
+    voicePinLocks.set(voice, new Promise((resolve) => { releaseLock = resolve; }));
+  }
+  try {
+    return await ttsPinnedVoiceInner(text, voice, style, signal, onNote, available);
+  } finally {
+    if (establishing) { voicePinLocks.delete(voice); if (releaseLock) releaseLock(); }
+  }
+}
+
+async function ttsPinnedVoiceInner(text, voice, style, signal, onNote, available) {
+  const pinned = voicePins.get(voice);
+  const first = pinned && available.includes(pinned) ? pinned
+    : preferredProvider && available.includes(preferredProvider) ? preferredProvider
+      : null;
+  const order = first ? [first, ...available.filter((x) => x !== first)] : available;
+  let lastErr = null;
+  for (const providerId of order) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const ab = await ttsWithProvider(providerId, text, voice, style, signal, onNote);
+      if (pinned && pinned !== providerId && onNote) {
+        onNote(`Voice provider for ${voice} switched to ${providerId === 'azure' ? 'Azure' : 'Gemini'} (previous provider exhausted) — it stays pinned there now. (ভয়েসের উৎস বদলেছে)`);
+      }
+      voicePins.set(voice, providerId);
+      preferredProvider = providerId;
+      return ab;
+    } catch (err) {
+      if (err && (err.name === 'AbortError' || err.code === 'ABORTED')) throw err;
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('NO_KEY');
 }
 
 // Provider-pinned voice for callers that offer an explicit voice choice
@@ -1655,59 +2117,8 @@ export function ttsWithProvider(providerId, text, voice, style, signal, onNote) 
       resolveVoice: resolveVoiceForProvider,
     });
   }
-  return providerEngines[providerId].tts(text, voice, style, signal, onNote);
-}
-
-// Village narrator provider pinning (V13): one narrator must sound like
-// ONE person for the whole episode. The first provider that successfully
-// voices a narrator line is pinned for that narrator voice; later lines
-// try the pinned provider first and only switch (re-pinning + noting it)
-// when that provider is fully exhausted — never line-by-line alternation
-// between Gemini and Azure voices.
-const narratorPins = new Map();
-const narratorPinLocks = new Map(); // voice -> promise establishing the pin
-export function narratorPinFor(voice) { return narratorPins.get(voice) || null; }
-export function resetNarratorPins() { narratorPins.clear(); }
-export async function ttsPinnedNarrator(text, voice, style, signal, onNote) {
-  const available = [...new Set(voiceKeys().map((e) => e.providerId || 'gemini'))];
-  if (available.length <= 1) return tts(text, voice, style, signal, onNote);
-  // Batch concurrency 2: the first two lines used to both start
-  // unpinned and could land on different providers (audit-2 #9).
-  // While one line establishes the pin, others wait for it, then use
-  // the pinned order. If establishment fails, a waiter retries.
-  if (!narratorPins.has(voice) && narratorPinLocks.has(voice)) {
-    try { await narratorPinLocks.get(voice); } catch { /* establisher failed; fall through */ }
-    if (signal && signal.aborted) { const e = new Error('Aborted'); e.name = 'AbortError'; e.code = 'ABORTED'; throw e; }
-    return ttsPinnedNarrator(text, voice, style, signal, onNote);
-  }
-  const establishing = !narratorPins.has(voice);
-  let releaseLock = null;
-  if (establishing) {
-    narratorPinLocks.set(voice, new Promise((resolve) => { releaseLock = resolve; }));
-  }
-  try {
-    return await ttsPinnedNarratorInner(text, voice, style, signal, onNote, available);
-  } finally {
-    if (establishing) { narratorPinLocks.delete(voice); if (releaseLock) releaseLock(); }
-  }
-}
-async function ttsPinnedNarratorInner(text, voice, style, signal, onNote, available) {
-  const pinned = narratorPins.get(voice);
-  const order = pinned && available.includes(pinned) ? [pinned, ...available.filter((x) => x !== pinned)] : available;
-  let lastErr = null;
-  for (const providerId of order) {
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      const ab = await ttsWithProvider(providerId, text, voice, style, signal, onNote);
-      if (pinned && pinned !== providerId && onNote) onNote(`Narrator voice provider switched to ${providerId === 'azure' ? 'Azure' : 'Gemini'} (previous provider exhausted) — it stays pinned there now. (ভয়েসের উৎস বদলেছে)`);
-      narratorPins.set(voice, providerId);
-      return ab;
-    } catch (err) {
-      if (err && (err.name === 'AbortError' || err.code === 'ABORTED')) throw err;
-      lastErr = err;
-    }
-  }
-  throw lastErr || new Error('NO_KEY');
+  const styled = providerId === 'azure' ? azureStyleForVoice(voice, style) : style;
+  return providerEngines[providerId].tts(text, voice, styled, signal, onNote);
 }
 
 // ── SRT / WebVTT parsing (pure, unit-tested) ──
